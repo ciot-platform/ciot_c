@@ -505,6 +505,36 @@ void test_ciot_pending_event_sync_ack_answers_request(void)
     busy_test_cleanup();
 }
 
+void test_ciot_pending_event_sync_ack_answers_same_iface_request(void)
+{
+    busy_test_setup();
+    g_ack_sync = true;
+
+    ciot_msg_t req = {0};
+    req.id = 203;
+    req.type = CIOT_MSG_TYPE_REQUEST;
+    req.has_iface = true;
+    req.iface = g_ack_iface.info;
+    req.has_data = true;
+    req.data.which_type = CIOT_MSG_DATA_UART_TAG;
+
+    ciot_event_t event = raw_event(&req);
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_iface_send_event(&g_ack_iface, &event));
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_task(g_ciot));
+    TEST_ASSERT_EQUAL(CIOT_STATE_PENDING_EVENT, g_ciot->status.state);
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_task(g_ciot));
+
+    TEST_ASSERT_EQUAL(CIOT_STATE_STARTED, g_ciot->status.state);
+    TEST_ASSERT_TRUE(g_sent_iface == &g_ack_iface);
+    ciot_msg_t sent = {0};
+    TEST_ASSERT_GREATER_THAN(0, ciot_serializer_from_bytes(g_sent, g_sent_size, &sent, CIOT_MSG_FIELDS));
+    TEST_ASSERT_EQUAL_UINT32(req.id, sent.id);
+    TEST_ASSERT_EQUAL(CIOT_MSG_TYPE_RESPONSE, sent.type);
+    TEST_ASSERT_EQUAL(CIOT_IFACE_REQ_STATE_IDLE, g_ack_iface.req_status.state);
+
+    busy_test_cleanup();
+}
+
 // An event from another iface while the ack is pending is dropped (busy handler) and does not
 // overwrite the ack, so the response still reaches the requester.
 void test_ciot_pending_event_other_iface_does_not_overwrite_ack(void)

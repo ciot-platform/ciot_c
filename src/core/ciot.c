@@ -581,22 +581,21 @@ static ciot_err_t ciot_iface_event_handler(ciot_iface_t *sender, ciot_event_t *e
 
     CIOT_LOGD(TAG, "evt: %s(%lu): %s", ciot_iface_to_str(sender), (long unsigned int)sender->info.id, ciot_event_to_str(event));
 
-    if(sender->info.id < sizeof(self->status.ifaces))
+    ciot_iface_state_t event_state = CIOT_IFACE_STATE_STOPPED;
+    bool changes_state = event->type == CIOT_EVENT_TYPE_STARTED ||
+                        event->type == CIOT_EVENT_TYPE_STOPPED ||
+                        event->type == CIOT_EVENT_TYPE_ERROR;
+    if(event->type == CIOT_EVENT_TYPE_STARTED)
     {
-        if(event->type == CIOT_EVENT_TYPE_STARTED)
+        event_state = CIOT_IFACE_STATE_STARTED;
+    }
+    if(changes_state)
+    {
+        sender->state = event_state;
+        const size_t capacity = sizeof(self->status.ifaces) / sizeof(self->status.ifaces[0]);
+        if(sender->info.id < capacity)
         {
-            self->status.ifaces[sender->info.id].state = CIOT_IFACE_STATE_STARTED;
-            self->ifaces.list[sender->info.id]->state = CIOT_IFACE_STATE_STARTED;
-        }
-        if(event->type == CIOT_EVENT_TYPE_STOPPED)
-        {
-            self->status.ifaces[sender->info.id].state = CIOT_IFACE_STATE_STOPPED;
-            self->ifaces.list[sender->info.id]->state = CIOT_IFACE_STATE_STOPPED;
-        }
-        if(event->type == CIOT_EVENT_TYPE_ERROR)
-        {
-            self->status.ifaces[sender->info.id].state = CIOT_IFACE_STATE_STOPPED;
-            self->ifaces.list[sender->info.id]->state = CIOT_IFACE_STATE_STOPPED;
+            self->status.ifaces[sender->info.id].state = sender->state;
         }
     }
 
@@ -879,9 +878,18 @@ ciot_err_t ciot_set_busy_handler(ciot_t self, ciot_iface_event_handler_fn busy_h
 
 ciot_iface_state_t ciot_iface_get_state(ciot_t self, uint16_t iface_id)
 {
+    const size_t capacity = self == NULL
+        ? 0
+        : sizeof(self->status.ifaces) / sizeof(self->status.ifaces[0]);
     if(self == NULL || iface_id >= self->ifaces.count)
     {
         return CIOT_IFACE_STATE_STOPPED;
     }
-    return self->status.ifaces[iface_id].state;
+    if(iface_id < capacity)
+    {
+        return self->status.ifaces[iface_id].state;
+    }
+    return self->ifaces.list[iface_id] != NULL
+        ? self->ifaces.list[iface_id]->state
+        : CIOT_IFACE_STATE_STOPPED;
 }

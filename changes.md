@@ -4,7 +4,7 @@
 
 **Core interface capacity and busy state:**
 
-* Bound CIOT info/status interface arrays to generated capacity and release request state on synchronous processing failures, with regression coverage.
+* Bound CIOT info/status interface arrays to generated capacity while preserving per-interface state for larger registered lists, and release request state on synchronous processing failures, with regression coverage.
 
 **Start: an interface that already started no longer replaces the ack of the one being started:**
 
