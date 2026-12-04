@@ -281,7 +281,6 @@ static void device_task()
     ciot_task(self.ifaces.ciot);
     ciot_sys_task(self.ifaces.sys);
     ciot_uart_task(self.ifaces.uart);
-    ciot_uart_task(self.ifaces.mbus_uart);
     ciot_mbus_server_task(self.ifaces.mbus_server_tcp);
     device_mbus_probe();
 }
