@@ -45,7 +45,8 @@ struct ciot_iface
     // Buffer of the events this iface delivers (ciot_iface_send_event_type, ciot_iface_send_event_data,
     // ciot_iface_process_data). NULL = the buffer shared by every iface without one. An iface that
     // delivers events from its own task or interrupt needs its own: the shared one can be overwritten
-    // by another iface while the event handler still reads it. Set with ciot_iface_set_event_buf.
+    // by another iface while the event handler still reads it. Set with ciot_iface_set_event_buf (the
+    // caller owns the buffer) or ciot_iface_alloc_event_buf (kept for the life of the iface).
     ciot_event_t *event_buf;
 };
 
