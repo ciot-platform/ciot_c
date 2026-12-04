@@ -1,0 +1,89 @@
+# CIoT HTTP client
+
+The HTTP client has the same asynchronous contract on Mongoose desktop targets and ESP-IDF. Higher-level protocol encoding, retries, parsing and application caching remain outside `ciot_c`.
+
+## Example: bounded POST with custom headers
+
+```c
+static ciot_err_t http_event(ciot_iface_t *sender, ciot_event_t *event, void *args)
+{
+    ciot_http_client_t client = args;
+    if (event->type == CIOT_EVENT_TYPE_DONE)
+    {
+        ciot_http_client_response_t response = {0};
+        ciot_http_client_get_response(client, &response);
+        CIOT_LOGI("http", "status=%u size=%u", response.status_code,
+                  (unsigned)response.body_size);
+    }
+    else if (event->type == CIOT_EVENT_TYPE_ERROR)
+    {
+        ciot_http_client_status_t status;
+        ciot_http_client_get_status(client, &status);
+        CIOT_LOGE("http", "HTTP error=%u status=%u", status.error,
+                  status.http_status);
+    }
+    return CIOT_ERR_OK;
+}
+
+ciot_http_client_t client = ciot_http_client_new(CIOT_HANDLE);
+ciot_iface_set_event_handler((ciot_iface_t *)client, http_event, client);
+
+ciot_http_client_cfg_t config = CIOT_HTTP_CLIENT_CFG_INIT_ZERO;
+strcpy(config.url, "http://192.168.0.10:8080/device");
+config.method = CIOT_HTTP_METHOD_POST;
+config.transport = CIOT_HTTP_TRANSPORT_TCP;
+config.timeout = 3000;
+strcpy(config.content_type, "application/octet-stream");
+ciot_http_client_start(client, &config);
+
+const uint8_t body[] = {0x01, 0x02, 0x03};
+const ciot_http_client_header_t headers[] = {
+    {"X-Device-Id", "pd-001"},
+};
+const ciot_http_client_request_t request = {
+    .url = config.url,
+    .method = CIOT_HTTP_METHOD_POST,
+    .transport = CIOT_HTTP_TRANSPORT_TCP,
+    .timeout_ms = 3000,
+    .body = body,
+    .body_size = sizeof(body),
+    .content_type = "application/octet-stream",
+    .headers = headers,
+    .header_count = 1,
+};
+
+ciot_err_t err = ciot_http_client_request(client, &request);
+```
+
+The request fields are copied before `ciot_http_client_request()` returns. The supplied body and header strings may therefore be released immediately.
+
+## Events and errors
+
+- `DONE`: a complete HTTP response was received, including 3xx/4xx/5xx responses.
+- `ERROR`: timeout, transport failure, malformed/incomplete HTTP response, or response-body truncation.
+- `STOPPED`: cancellation of an active request by `ciot_http_client_stop()`.
+- `MSG`: CIoT Core transport response when `send_data()` sent a serialized `ciot_msg_t`.
+
+There is one terminal event per accepted request. A core transport response larger than the generic `ciot_event.raw` capacity is rejected instead of being delivered as a partial message; use the native HTTP request API for application bodies larger than a CIoT message.
+
+## Compile-time capacities
+
+The public buffers are independent from `CIOT_CONFIG_MSG_SIZE`:
+
+- `CIOT_CONFIG_HTTP_CLIENT_URL_SIZE` (256 bytes)
+- `CIOT_CONFIG_HTTP_CLIENT_REQUEST_BODY_SIZE` (4096 bytes)
+- `CIOT_CONFIG_HTTP_CLIENT_RESPONSE_BODY_SIZE` (4096 bytes)
+- `CIOT_CONFIG_HTTP_CLIENT_HEADER_COUNT` (8)
+- `CIOT_CONFIG_HTTP_CLIENT_HEADER_NAME_SIZE` (64 bytes)
+- `CIOT_CONFIG_HTTP_CLIENT_HEADER_VALUE_SIZE` (256 bytes)
+- `CIOT_CONFIG_HTTP_CLIENT_CONTENT_TYPE_SIZE` (96 bytes)
+- `CIOT_CONFIG_HTTP_CLIENT_TIMEOUT_MS` (10000 ms)
+- `CIOT_CONFIG_HTTP_CLIENT_TASK_STACK_SIZE` (8192 bytes on ESP-IDF)
+
+The ESP-IDF stack macro is measured in bytes, as required by `xTaskCreate()` in ESP-IDF.
+
+Each capacity is compile-time configurable. Oversized data is rejected before copying or sending. The protobuf request remains bounded by the nanopb options and is intended for CIoT iface control; larger application request bodies should use `ciot_http_client_request()` directly.
+
+## Ownership
+
+The client owns copied request data and the latest response buffer. `ciot_http_client_get_response()` returns a snapshot owned by the caller. The internal response is replaced by the next request or cleared by `stop()`. The ESP-IDF and Mongoose callbacks are protected by a request generation, so callbacks from cancelled or reused clients cannot complete a newer request.

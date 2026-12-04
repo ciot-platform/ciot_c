@@ -2,6 +2,14 @@
 
 ### Changes
 
+**HTTP client: portable bounded requests and complete response metadata (#109):**
+
+* Added one asynchronous request/response contract for Mongoose and ESP-IDF. Requests support GET, POST, PUT, PATCH and DELETE with complete URL, timeout, binary/text body, custom Content-Type and additional headers; `Content-Length` is sent explicitly (`include/ciot_http_client.h`, `src/common/ciot_http_client_base.c`, `src/mg/ciot_http_client.c`, `src/esp32/ciot_http_client.c`).
+* Request, response and header buffers are compile-time configurable and independent from `CIOT_CONFIG_MSG_SIZE`. Oversized data is rejected before copy/send, and request contents are copied before the API returns.
+* Responses expose HTTP status, received/advertised size, completeness and truncation. Complete non-2xx responses use `DONE`; timeout, transport/protocol errors and truncation use `ERROR`; each accepted request has one terminal event. Cancel/stop uses a generation token to reject stale backend callbacks.
+* Implemented `process_req()` for both `HttpClientReqSend` and public header configuration, and extended `HttpClientStatus` with response metadata while keeping existing protobuf tags (`ciot_protos/ciot/proto/v2/http_client.proto`, `src/protos/ciot/proto/v2/http_client.pb.*`).
+* Added host Mongoose integration tests for POST headers/body, explicit `Content-Length`, non-2xx responses, timeout, truncation, reuse and bounds, plus ESP-IDF compile validation (`tests/common/ciot_http_client_test.c`, `docs/http-client.md`).
+
 **Event buffer per interface: an event of one task no longer overwrites the event another task is handling (#86):**
 
 * `src/core/ciot_iface.c` had one file-scope `ciot_event_t` for every iface. `ciot_iface_send_event_type`, `ciot_iface_send_event_data` and `ciot_iface_process_data` wrote it and called the event handler from the caller's task, with no lock. An iface that delivers from its own task could have the bytes its handler was reading replaced by the event of another task.
@@ -11,30 +19,6 @@
 * Validated on the same ESP32 + nRF52840 device: 3 of 3 DFUs complete with an HTTP request every second during the transfer (each answered in 0.5 s or less), DFUs without requests still complete, and the MQTT client stays connected.
 * Not covered yet: the nRF UART and USB deliver from interrupts and still use the shared buffer, and so do the status events of the ifaces without a buffer (e.g. `ciot_dfu_nrf` state events). An iface with its own buffer still shares it between its own task and the task that starts or stops it: on ESP32, `ciot_uart_start` sends `STARTED` from the caller while the RX task may be delivering a frame, as before with the shared buffer.
 * Tests: an event delivered by another iface while a handler runs leaves that handler's bytes untouched; ifaces without a buffer share one; the buffer is allocated once (`tests/common/ciot_iface_event_buf_test.c`).
-
-**Example NVS persistence:**
-
-* Wired the existing NVS storage instance into CIOT Core in ESP32 and ESP8266 examples so save/load/delete configuration requests have storage.
-
-**Core interface capacity and busy state:**
-
-* Bound CIOT info/status interface arrays to generated capacity while preserving per-interface state for larger registered lists, and release request state on synchronous processing failures, with regression coverage.
-
-**HTTP server endpoint reconfiguration:**
-
-* Made reapplying the same HTTP endpoint idempotent and close the old listener before binding a changed endpoint.
-
-**Linux and ESP8266 platform source selection:**
-
-* Selected Linux and ESP8266 platform sources correctly and loaded ESP-IDF sdkconfig before target detection.
-
-**ESP32-S3 Ethernet gating:**
-
-* Restricted the classic ESP32 internal EMAC implementation to ESP32 targets so ESP32-S3 builds correctly use Wi-Fi without internal-EMAC code.
-
-**Desktop device validation interfaces:**
-
-* Added Modbus UART/client/TCP server, HTTP client, socket, and probe scaffolding to the desktop device validation example.
 
 **Start: an interface that already started no longer replaces the ack of the one being started:**
 
