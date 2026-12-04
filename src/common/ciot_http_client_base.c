@@ -369,6 +369,11 @@ static ciot_err_t ciot_http_client_copy_header(ciot_http_client_owned_header_t *
     {
         return CIOT_ERR_INVALID_HEADER;
     }
+    if (ciot_http_client_header_equals(name, "Content-Length") ||
+        ciot_http_client_header_equals(name, "Transfer-Encoding"))
+    {
+        return CIOT_ERR_INVALID_HEADER;
+    }
     if (strlen(name) >= sizeof(dst->name) || strlen(value) >= sizeof(dst->value))
     {
         return CIOT_ERR_OVERFLOW;

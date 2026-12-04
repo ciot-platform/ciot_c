@@ -224,6 +224,10 @@ void test_ciot_http_client_timeout_and_limits(void)
     http_client_setup();
     char url[80];
     snprintf(url, sizeof(url), "%s/timeout", g_base_url);
+    TEST_ASSERT_EQUAL(CIOT_ERR_INVALID_HEADER,
+                      ciot_http_client_set_header(g_client, "Content-Length", "999"));
+    TEST_ASSERT_EQUAL(CIOT_ERR_INVALID_HEADER,
+                      ciot_http_client_set_header(g_client, "transfer-encoding", "chunked"));
     ciot_http_client_request_t request = {
         .url = url,
         .method = CIOT_HTTP_METHOD_GET,

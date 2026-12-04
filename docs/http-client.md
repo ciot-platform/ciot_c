@@ -57,6 +57,8 @@ ciot_err_t err = ciot_http_client_request(client, &request);
 
 The request fields are copied before `ciot_http_client_request()` returns. The supplied body and header strings may therefore be released immediately.
 
+`Content-Length` and `Transfer-Encoding` are controlled by the transport and are rejected as user-supplied headers. This guarantees one explicit non-chunked body length.
+
 ## Events and errors
 
 - `DONE`: a complete HTTP response was received, including 3xx/4xx/5xx responses.
@@ -87,3 +89,5 @@ Each capacity is compile-time configurable. Oversized data is rejected before co
 ## Ownership
 
 The client owns copied request data and the latest response buffer. `ciot_http_client_get_response()` returns a snapshot owned by the caller. The internal response is replaced by the next request or cleared by `stop()`. The ESP-IDF and Mongoose callbacks are protected by a request generation, so callbacks from cancelled or reused clients cannot complete a newer request.
+
+On ESP-IDF, the HTTP client allocates its own `ciot_iface` event buffer because terminal events are delivered from the dedicated HTTP task.

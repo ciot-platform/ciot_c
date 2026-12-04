@@ -47,6 +47,7 @@ ciot_http_client_t ciot_http_client_new(void *handle)
         return NULL;
     }
     ciot_http_client_init(self);
+    ciot_iface_alloc_event_buf(&self->base.iface);
     return self;
 }
 

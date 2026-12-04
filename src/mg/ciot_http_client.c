@@ -150,7 +150,8 @@ static void ciot_httpc_event_handler(struct mg_connection *c, int ev, void *ev_d
                                                                          (const uint8_t *)message->body.buf,
                                                                          message->body.len);
         bool truncated = append_error == CIOT_ERR_OVERFLOW;
-        bool complete = !truncated && (size_err != CIOT_ERR_OK || expected == message->body.len);
+        bool complete = !truncated && ((size_err == CIOT_ERR_OK && expected == message->body.len) ||
+                                       size_err == CIOT_ERR_NOT_FOUND);
         context->terminal = true;
         self->connection = NULL;
         c->is_closing = 1;
