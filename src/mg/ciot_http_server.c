@@ -16,6 +16,11 @@
 #include "ciot_http_server.h"
 #include "mongoose.h"
 
+#if MG_ENABLE_SOCKET && !defined(closesocket)
+#include <unistd.h>
+#define closesocket(x) close(x)
+#endif
+
 struct ciot_http_server
 {
     ciot_http_server_base_t base;
@@ -29,6 +34,7 @@ static const char *TAG = "ciot_http_server";
 
 static bool check_method(struct mg_http_message *hm, const char *method);
 static void ciot_http_server_event_handler(struct mg_connection *c, int ev, void *ev_data);
+static void ciot_http_server_close_conn(struct mg_connection *c);
 
 ciot_http_server_t ciot_http_server_new(void *handle)
 {
@@ -59,7 +65,7 @@ ciot_err_t ciot_http_server_start(ciot_http_server_t self, ciot_http_server_cfg_
 
     if (self->conn_rx != NULL)
     {
-        mg_close_conn(self->conn_rx);
+        ciot_http_server_close_conn(self->conn_rx);
         self->conn_rx = NULL;
     }
 
@@ -83,8 +89,17 @@ ciot_err_t ciot_http_server_start(ciot_http_server_t self, ciot_http_server_cfg_
 ciot_err_t ciot_http_server_stop(ciot_http_server_t self)
 {
     CIOT_ERR_NULL_CHECK(self);
-    CIOT_ERR_NULL_CHECK(self->conn_rx);
-    mg_close_conn(self->conn_rx);
+    ciot_http_server_base_t *base = &self->base;
+    if (self->conn_rx != NULL)
+    {
+        ciot_http_server_close_conn(self->conn_rx);
+        self->conn_rx = NULL;
+    }
+    if (base->status.state != CIOT_HTTP_SERVER_STATE_STOPPED)
+    {
+        base->status.state = CIOT_HTTP_SERVER_STATE_STOPPED;
+        ciot_iface_send_event_type(&base->iface, CIOT_EVENT_TYPE_STOPPED);
+    }
     return CIOT_ERR_OK;
 }
 
@@ -111,6 +126,10 @@ static bool check_method(struct mg_http_message *hm, const char *method)
 static void ciot_http_server_event_handler(struct mg_connection *c, int ev, void *ev_data)
 {
     ciot_http_server_t self = c->fn_data;
+    if (self == NULL)
+    {
+        return;
+    }
     ciot_http_server_base_t *base = &self->base;
     ciot_event_t event = {0};
     mg_event_t mg_ev = ev;
@@ -139,9 +158,17 @@ static void ciot_http_server_event_handler(struct mg_connection *c, int ev, void
     case MG_EV_CLOSE:
     {
         CIOT_LOGI(TAG, "MG_EV_CLOSE");
-        base->status.state = CIOT_HTTP_SERVER_STATE_STOPPED;
-        event.type = CIOT_EVENT_TYPE_STOPPED;
-        ciot_iface_send_event(&base->iface, &event);
+        if (c == self->conn_rx)
+        {
+            self->conn_rx = NULL;
+            base->status.state = CIOT_HTTP_SERVER_STATE_STOPPED;
+            event.type = CIOT_EVENT_TYPE_STOPPED;
+            ciot_iface_send_event(&base->iface, &event);
+        }
+        if (c == self->conn_tx)
+        {
+            self->conn_tx = NULL;
+        }
         break;
     }
     case MG_EV_HTTP_MSG:
@@ -216,6 +243,20 @@ static void ciot_http_server_event_handler(struct mg_connection *c, int ev, void
     default:
         return;
     }
+}
+
+static void ciot_http_server_close_conn(struct mg_connection *c)
+{
+    c->fn_data = NULL;
+#if MG_ENABLE_SOCKET && !MG_ENABLE_FREERTOS_TCP
+    MG_SOCKET_TYPE fd = (MG_SOCKET_TYPE)(size_t)c->fd;
+    if (fd != MG_INVALID_SOCKET)
+    {
+        closesocket(fd);
+        c->fd = (void *)(size_t)MG_INVALID_SOCKET;
+    }
+#endif
+    c->is_closing = 1;
 }
 
 #endif // CIOT_CONFIG_FEATURE_HTTP_SERVER == 1
