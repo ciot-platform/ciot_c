@@ -2,6 +2,10 @@
 
 ### Changes
 
+**Example NVS persistence:**
+
+* Wired the existing NVS storage instance into CIOT Core in ESP32 and ESP8266 examples so save/load/delete configuration requests have storage.
+
 **Core interface capacity and busy state:**
 
 * Bound CIOT info/status interface arrays to generated capacity while preserving per-interface state for larger registered lists, and release request state on synchronous processing failures, with regression coverage.
