@@ -24,6 +24,7 @@ void test_ciot_queue_starting_discards_unexpected_event_and_continues(void);
 void test_ciot_queue_custom_msg_handler_error_does_not_leave_dead_item(void);
 void test_ciot_iface_metadata_is_bounded_by_generated_capacity(void);
 void test_ciot_iface_failed_request_releases_target_iface(void);
+void test_ciot_http_server_rebind_releases_previous_listener(void);
 
 // Core busy tests
 #if CIOT_CONFIG_DIRECT_MSG == 1
@@ -102,6 +103,7 @@ int main(void)
     RUN_TEST(test_ciot_queue_custom_msg_handler_error_does_not_leave_dead_item);
     RUN_TEST(test_ciot_iface_metadata_is_bounded_by_generated_capacity);
     RUN_TEST(test_ciot_iface_failed_request_releases_target_iface);
+    RUN_TEST(test_ciot_http_server_rebind_releases_previous_listener);
 
     // Core busy tests
 #if CIOT_CONFIG_DIRECT_MSG == 1
