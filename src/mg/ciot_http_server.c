@@ -46,7 +46,24 @@ ciot_err_t ciot_http_server_start(ciot_http_server_t self, ciot_http_server_cfg_
 
     ciot_http_server_base_t *base = &self->base;
 
-    sprintf(self->endpoint, "%s:%ld", cfg->address, (long int)cfg->port);
+    char endpoint[sizeof(self->endpoint)];
+    snprintf(endpoint, sizeof(endpoint), "%s:%ld", cfg->address, (long int)cfg->port);
+
+    if (self->conn_rx != NULL && !self->conn_rx->is_closing && strcmp(endpoint, self->endpoint) == 0)
+    {
+        // Already listening on this endpoint; binding it again would fail.
+        base->cfg = *cfg;
+        base->iface.req_status.state = CIOT_IFACE_REQ_STATE_IDLE;
+        return CIOT_ERR_OK;
+    }
+
+    if (self->conn_rx != NULL)
+    {
+        mg_close_conn(self->conn_rx);
+        self->conn_rx = NULL;
+    }
+
+    strcpy(self->endpoint, endpoint);
 
     base->cfg = *cfg;
 
