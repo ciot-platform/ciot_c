@@ -22,6 +22,8 @@ void test_ciot_dfu_nrf();
 // Queue regression tests
 void test_ciot_queue_starting_discards_unexpected_event_and_continues(void);
 void test_ciot_queue_custom_msg_handler_error_does_not_leave_dead_item(void);
+void test_ciot_iface_metadata_is_bounded_by_generated_capacity(void);
+void test_ciot_iface_failed_request_releases_target_iface(void);
 
 // Core busy tests
 #if CIOT_CONFIG_DIRECT_MSG == 1
@@ -97,6 +99,8 @@ int main(void)
     // Queue regression tests
     RUN_TEST(test_ciot_queue_starting_discards_unexpected_event_and_continues);
     RUN_TEST(test_ciot_queue_custom_msg_handler_error_does_not_leave_dead_item);
+    RUN_TEST(test_ciot_iface_metadata_is_bounded_by_generated_capacity);
+    RUN_TEST(test_ciot_iface_failed_request_releases_target_iface);
 
     // Core busy tests
 #if CIOT_CONFIG_DIRECT_MSG == 1

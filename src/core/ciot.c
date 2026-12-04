@@ -198,8 +198,9 @@ ciot_err_t ciot_get_ifaces_info(ciot_t self, ciot_info_t *info)
 {
     CIOT_ERR_NULL_CHECK(self);
     CIOT_ERR_NULL_CHECK(info);
-    info->ifaces_count = self->ifaces.count;
-    for (size_t i = 0; i < self->ifaces.count; i++)
+    const size_t capacity = sizeof(info->ifaces) / sizeof(info->ifaces[0]);
+    info->ifaces_count = self->ifaces.count < capacity ? self->ifaces.count : capacity;
+    for (size_t i = 0; i < info->ifaces_count; i++)
     {
         if(self->ifaces.list[i] != NULL)
         {
@@ -431,10 +432,11 @@ static ciot_err_t ciot_busy_task(ciot_t self)
                 ciot_event_type_t prev_type = event->type;
                 event->msg.id = sender->req_status.id;
                 event->type = CIOT_EVENT_TYPE_DONE;
-                ciot_iface_send_rsp(self->ifaces.list[sender->req_status.iface.id], &event->msg);
+                ciot_iface_t *response_iface = self->ifaces.list[sender->req_status.iface.id];
+                sender->req_status.state = CIOT_IFACE_REQ_STATE_IDLE;
+                ciot_iface_send_rsp(response_iface, &event->msg);
                 event->type = prev_type;
             // }
-            sender->req_status.state = CIOT_IFACE_REQ_STATE_IDLE;
         }
         CIOT_LOGI(TAG, "Event processed");
     }
@@ -539,12 +541,16 @@ static ciot_err_t ciot_set_iface_list(ciot_t self, ciot_iface_t *ifaces[], int c
 
     self->ifaces.list = ifaces;
     self->ifaces.count = count;
-    self->status.ifaces_count = count;
+    const size_t capacity = sizeof(self->status.ifaces) / sizeof(self->status.ifaces[0]);
+    self->status.ifaces_count = (size_t)count < capacity ? (size_t)count : capacity;
 
     for (int i = 0; i < count; i++)
     {
         ciot_iface_t *iface = self->ifaces.list[i];
-        self->status.ifaces[i].type = iface ? iface->info.type : CIOT_IFACE_TYPE_UNDEFINED;
+        if (i < (int)capacity)
+        {
+            self->status.ifaces[i].type = iface ? iface->info.type : CIOT_IFACE_TYPE_UNDEFINED;
+        }
         if (iface != NULL)
         {
             iface->info.id = i;
