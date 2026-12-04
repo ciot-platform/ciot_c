@@ -8,7 +8,7 @@ idf_component_register(
     SRCS
         ${MAIN_SRCS}
         ${CIOT_SRCS}
-        ${CIOT_ESP32_SRCS}
+        ${CIOT_ESP8266_SRCS}
         ${CIOT_PB_V2_SRCS}
     INCLUDE_DIRS
         .
