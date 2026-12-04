@@ -22,6 +22,10 @@
 
 * Restricted the classic ESP32 internal EMAC implementation to ESP32 targets so ESP32-S3 builds correctly use Wi-Fi without internal-EMAC code.
 
+**Desktop device validation interfaces:**
+
+* Added Modbus UART/client/TCP server, HTTP client, socket, and probe scaffolding to the desktop device validation example.
+
 **Start: an interface that already started no longer replaces the ack of the one being started:**
 
 * `ciot_start` brings the ifaces up one by one and waits in `receiver.event` for the ack of each, up to `CIOT_CONFIG_START_TIMEOUT_SECS` (5 s). Any event of any iface was written there while starting. An iface that already started can still send events on its own: on nRF52840, the USB sends one per step of the enumeration with the host. One of them replaced the `STARTED` of the BLE iface, sent from inside its start, and the start waited the whole 5 s for it; the core ignored every message until about 6.5 s of uptime. While starting, events of an iface other than the one being started now don't touch `receiver.event` (`src/core/ciot.c`). The starter never delivered them anyway.
