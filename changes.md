@@ -2,6 +2,16 @@
 
 ### Changes
 
+**Event buffer per interface: an event of one task no longer overwrites the event another task is handling (#86):**
+
+* `src/core/ciot_iface.c` had one file-scope `ciot_event_t` for every iface. `ciot_iface_send_event_type`, `ciot_iface_send_event_data` and `ciot_iface_process_data` wrote it and called the event handler from the caller's task, with no lock. An iface that delivers from its own task could have the bytes its handler was reading replaced by the event of another task.
+* Seen on an ESP32 updating an nRF52840 coprocessor over UART with `ciot_dfu_nrf` while an HTTP client sent a request to the `ciot_http_server` about once a second. The HTTP server task wrote the request (12 bytes, a CIOT msg) over the bootloader response that the UART task was delivering to the DFU handler. The handler read the request as the response (`Invalid msg`), and the DFU ended in `CIOT_DFU_STATE_ERROR` + `CIOT_ERR_VALIDATION_FAILED`, with the coprocessor left in its bootloader. 4 of 4 transfers broke within seconds; without the requests, none.
+* Added `event_buf` to `struct ciot_iface`: the buffer of the events the iface delivers; `NULL` (the default, e.g. from `calloc`) keeps the shared buffer. Set it with `ciot_iface_set_event_buf(iface, buf)`, or let the lib allocate it once with `ciot_iface_alloc_event_buf(iface)`; without memory the iface keeps the shared buffer (`include/ciot_iface.h`).
+* The ifaces that deliver from their own task now get their own buffer: ESP32 UART with a decoder (allocated when its RX task is created), and the HTTP server and MQTT client on ESP32 and ESP8266 (allocated in `*_new`). Each costs one `ciot_event_t` (920 bytes on an ESP32 application with `CIOT_CONFIG_MSG_SIZE` 512). The other ifaces keep the shared buffer, as before (`src/esp32/ciot_uart.c`, `src/esp32/ciot_http_server.c`, `src/esp32/ciot_mqtt_client.c`, `src/esp8266/ciot_http_server.c`, `src/esp8266/ciot_mqtt_client.c`).
+* Validated on the same ESP32 + nRF52840 device: 3 of 3 DFUs complete with an HTTP request every second during the transfer (each answered in 0.5 s or less), DFUs without requests still complete, and the MQTT client stays connected.
+* Not covered yet: the nRF UART and USB deliver from interrupts and still use the shared buffer, and so do the status events of the ifaces without a buffer (e.g. `ciot_dfu_nrf` state events).
+* Tests: an event delivered by another iface while a handler runs leaves that handler's bytes untouched; ifaces without a buffer share one; the buffer is allocated once (`tests/common/ciot_iface_event_buf_test.c`).
+
 **Example NVS persistence:**
 
 * Wired the existing NVS storage instance into CIOT Core in ESP32 and ESP8266 examples so save/load/delete configuration requests have storage.
