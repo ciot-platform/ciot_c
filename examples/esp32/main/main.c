@@ -176,6 +176,7 @@ static void device_start()
     ciot_iface_set_decoder((ciot_iface_t *)self.ifaces.uart, self.decoder.handle);
 
     ciot_cfg_t ciot_cfg = {
+        .storage = self.ifaces.storage,
         .ifaces = {
             .list = self.ifaces.list,
             .cfgs = self.ifaces.cfgs,
