@@ -42,6 +42,11 @@ struct ciot_iface
     ciot_serializer_t serializer;
     ciot_iface_req_status_t req_status;
     ciot_iface_state_t state;
+    // Buffer of the events this iface delivers (ciot_iface_send_event_type, ciot_iface_send_event_data,
+    // ciot_iface_process_data). NULL = the buffer shared by every iface without one. An iface that
+    // delivers events from its own task or interrupt needs its own: the shared one can be overwritten
+    // by another iface while the event handler still reads it. Set with ciot_iface_set_event_buf.
+    ciot_event_t *event_buf;
 };
 
 ciot_err_t ciot_iface_send_msg(ciot_iface_t *self, ciot_msg_t *msg);
@@ -58,6 +63,8 @@ ciot_err_t ciot_iface_register_req(ciot_iface_t *self, ciot_iface_info_t *iface,
 ciot_err_t ciot_iface_set_event_handler(ciot_iface_t *self, ciot_iface_event_handler_fn event_handler, void *event_args);
 ciot_err_t ciot_iface_set_serializer(ciot_iface_t *self, ciot_serializer_t serializer);
 ciot_err_t ciot_iface_set_decoder(ciot_iface_t *self, ciot_decoder_t decoder);
+ciot_err_t ciot_iface_set_event_buf(ciot_iface_t *self, ciot_event_t *event_buf);
+ciot_err_t ciot_iface_alloc_event_buf(ciot_iface_t *self);
 ciot_err_t ciot_iface_get_msg_id(void);
 
 int ciot_iface_send_bytes(ciot_iface_t *self, uint8_t *bytes, int size);
