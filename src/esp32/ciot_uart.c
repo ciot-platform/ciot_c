@@ -129,6 +129,9 @@ ciot_err_t ciot_uart_start(ciot_uart_t self, ciot_uart_cfg_t *cfg)
         ESP_ERROR_CHECK(uart_driver_install(num, CIOT_CONFIG_UART_RX_BUF_SIZE, CIOT_CONFIG_UART_TX_BUF_SIZE, CIOT_CONFIG_UART_QUEUE_SIZE, &self->queue, 0));
         if (base->iface.decoder)
         {
+            // The UART task delivers the decoded frames: they must not share the event
+            // buffer with the ifaces of other tasks.
+            ciot_iface_alloc_event_buf(&base->iface);
             if (num == 0)
                 xTaskCreatePinnedToCore(ciot_uart0_task, "ciot_uart0_task", CIOT_CONFIG_UART_TASK_SIZE, self, CIOT_CONFIG_UART_TASK_PRIO, &self->task, CIOT_CONFIG_UART_TASK_CORE);
             if (num == 1)

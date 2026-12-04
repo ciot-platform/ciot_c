@@ -36,6 +36,9 @@ ciot_mqtt_client_t ciot_mqtt_client_new(void *handle)
 {
     ciot_mqtt_client_t self = calloc(1, sizeof(struct ciot_mqtt_client));
     ciot_mqtt_client_init(self);
+    // Messages are delivered from the MQTT client task: they must not share the event
+    // buffer with the ifaces of other tasks.
+    ciot_iface_alloc_event_buf(&self->base.iface);
     return self;
 }
 
