@@ -12,13 +12,17 @@
 #ifndef __CIOT_CONFIG__H__
 #define __CIOT_CONFIG__H__
 
+#if defined(ESP_PLATFORM)
+#include "sdkconfig.h"
+#endif
+
 #if defined(__linux__)
 #define CIOT_PLATFORM_LINUX 1
 #define CIOT_PLATFORM_MONGOOSE 1
 #elif defined(_WIN32)
 #define CIOT_PLATFORM_WIN 1
 #define CIOT_PLATFORM_MONGOOSE 1
-#elif defined(ICACHE_FLASH) || defined(ICACHE_RAM_ATTR)
+#elif defined(ICACHE_FLASH) || defined(ICACHE_RAM_ATTR) || defined(CONFIG_IDF_TARGET_ESP8266)
 #define CIOT_PLATFORM_ESP8266 1
 #elif defined(ESP_PLATFORM)
 #define CIOT_PLATFORM_ESP32 1
