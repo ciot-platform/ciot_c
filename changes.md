@@ -2,6 +2,12 @@
 
 ### Changes
 
+**Core: ack events no longer block requests; HTTP servers answer rejected messages (#124):**
+
+* An ack event (`STARTED`, `STOPPED`, `DONE`, `ERROR`) of an iface with no request pending on it waits in its own slot and reaches the application from the next `ciot_task()`. It no longer takes the receiver, so the Core does not go busy for it: a request arriving meanwhile (e.g. from the HTTP server) is taken instead of dropped, and the ack is not dropped while the Core is busy. While the slot is in use, the next ack takes the receiver as before. New option `CIOT_CONFIG_EVENT_SLOT` (one `ciot_event_t` of RAM), on by default and off on nRF (`include/ciot.h`, `src/core/ciot.c`).
+* The ESP32 and Mongoose HTTP servers answer a message the Core did not take right away: `503` with `Retry-After: 1` when busy, `400` when it does not decode, `500` otherwise. Before, the ESP32 server waited `CIOT_CONFIG_HTTP_SERVER_TIMEOUT_MS` (30 s) for a response that never came, blocking every request behind it, and Mongoose sent none (`src/esp32/ciot_http_server.c`, `src/mg/ciot_http_server.c`).
+* Tests: ack without pending request, request after an ack, ack while busy, slot in use, and a `503` from the Mongoose server (`tests/common/ciot_busy_test.c`, `tests/common/ciot_http_server_test.c`).
+
 **HTTP client: portable bounded requests and complete response metadata (#109):**
 
 * Added one asynchronous request/response contract for Mongoose and ESP-IDF. Requests support GET, POST, PUT, PATCH and DELETE with complete URL, timeout, binary/text body, custom Content-Type and additional headers; `Content-Length` is sent explicitly (`include/ciot_http_client.h`, `src/common/ciot_http_client_base.c`, `src/mg/ciot_http_client.c`, `src/esp32/ciot_http_client.c`).

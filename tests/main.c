@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include "unity.h"
 #include "ciot_custom_config.h"
+#include "ciot.h"
 
 void test_ciot_decoder_s();
 void test_ciot_decoder_slip();
@@ -39,6 +40,7 @@ void test_ciot_iface_event_buf_keeps_event_while_other_iface_delivers(void);
 void test_ciot_iface_event_buf_shared_without_own_buffer(void);
 void test_ciot_iface_event_buf_alloc_once(void);
 void test_ciot_http_server_rebind_releases_previous_listener(void);
+void test_ciot_http_server_busy_core_answers_503(void);
 
 // Core busy tests
 #if CIOT_CONFIG_DIRECT_MSG == 1
@@ -60,6 +62,12 @@ void test_ciot_pending_event_sync_ack_answers_request(void);
 void test_ciot_pending_event_sync_ack_answers_same_iface_request(void);
 void test_ciot_pending_event_other_iface_does_not_overwrite_ack(void);
 void test_ciot_pending_event_async_ack_does_not_block_core(void);
+#if CIOT_CONFIG_EVENT_SLOT == 1
+void test_ciot_event_slot_ack_does_not_make_core_busy(void);
+void test_ciot_event_slot_request_after_ack_is_taken(void);
+void test_ciot_event_slot_ack_kept_while_busy(void);
+void test_ciot_event_slot_in_use_takes_receiver(void);
+#endif
 
 // WiFi Multi tests
 void test_ciot_wifi_multi_new_with_injected_wifi(void);
@@ -132,6 +140,7 @@ int main(void)
     RUN_TEST(test_ciot_iface_event_buf_shared_without_own_buffer);
     RUN_TEST(test_ciot_iface_event_buf_alloc_once);
     RUN_TEST(test_ciot_http_server_rebind_releases_previous_listener);
+    RUN_TEST(test_ciot_http_server_busy_core_answers_503);
 
     // Core busy tests
 #if CIOT_CONFIG_DIRECT_MSG == 1
@@ -153,6 +162,12 @@ int main(void)
     RUN_TEST(test_ciot_pending_event_sync_ack_answers_same_iface_request);
     RUN_TEST(test_ciot_pending_event_other_iface_does_not_overwrite_ack);
     RUN_TEST(test_ciot_pending_event_async_ack_does_not_block_core);
+#if CIOT_CONFIG_EVENT_SLOT == 1
+    RUN_TEST(test_ciot_event_slot_ack_does_not_make_core_busy);
+    RUN_TEST(test_ciot_event_slot_request_after_ack_is_taken);
+    RUN_TEST(test_ciot_event_slot_ack_kept_while_busy);
+    RUN_TEST(test_ciot_event_slot_in_use_takes_receiver);
+#endif
 
     // WiFi Multi tests
     RUN_TEST(test_ciot_wifi_multi_new_with_injected_wifi);

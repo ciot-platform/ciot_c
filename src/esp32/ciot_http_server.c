@@ -171,6 +171,31 @@ static ciot_err_t ciot_https_register_routes(ciot_http_server_t self)
     return CIOT_ERR_OK;
 }
 
+// Answers a message the core did not take (busy with another request, or a frame that does not
+// decode): no response will come for it, so waiting CIOT_CONFIG_HTTP_SERVER_TIMEOUT_MS only blocked
+// the server, which serves one request at a time. 503 tells the client to retry.
+static void ciot_http_server_send_rejected(httpd_req_t *req, ciot_err_t err)
+{
+    CIOT_LOGW(TAG, "Message not taken by the core: %s", ciot_err_to_message(err));
+    if (err == CIOT_ERR_BUSY)
+    {
+        httpd_resp_set_status(req, "503 Service Unavailable");
+        httpd_resp_set_hdr(req, "Retry-After", "1");
+    }
+    else if (err == CIOT_ERR_DESERIALIZATION)
+    {
+        httpd_resp_set_status(req, HTTPD_400);
+    }
+    else
+    {
+        httpd_resp_set_status(req, HTTPD_500);
+    }
+#ifdef CIOT_CONFIG_HTTP_SERVER_ALLOW_ORIGIN
+    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", CIOT_CONFIG_HTTP_SERVER_ALLOW_ORIGIN);
+#endif
+    httpd_resp_send(req, NULL, 0);
+}
+
 static esp_err_t ciot_http_server_api_handler(httpd_req_t *req)
 {
     ciot_http_server_t self = (ciot_http_server_t)req->user_ctx;
@@ -196,7 +221,14 @@ static esp_err_t ciot_http_server_api_handler(httpd_req_t *req)
         return bytes_read;
     }
 
-    ciot_iface_send_event_data(&self->base.iface, CIOT_EVENT_TYPE_MSG, req_data, bytes_read);
+    ciot_err_t err = ciot_iface_send_event_data(&self->base.iface, CIOT_EVENT_TYPE_MSG, req_data, bytes_read);
+    if (err != CIOT_ERR_OK && self->resp_size == 0)
+    {
+        // A message answered while it was handled (e.g. the error reply to a CUSTOM msg) still
+        // goes out below with its own response.
+        ciot_http_server_send_rejected(req, err);
+        return ESP_OK;
+    }
 
     if (self->resp_size == 0)
     {

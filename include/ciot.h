@@ -49,6 +49,22 @@
 #define CIOT_CONFIG_DIRECT_MSG 0
 #endif
 
+// 1: an ack event (STARTED, STOPPED, DONE, ERROR) of an iface with no request pending on it waits
+// in its own slot and reaches the application from the next ciot_task. ciot_busy_task has nothing
+// to answer with it, so it does not take the receiver: the core does not go busy for it (a
+// request arriving meanwhile, e.g. from the HTTP server, was dropped) and it is not dropped while
+// the core is busy. One event at a time: while the slot is in use, the next one takes the receiver,
+// as with 0. Costs one ciot_event_t of RAM.
+// 0: the event takes the receiver, makes the core busy until the next ciot_task and is dropped
+// while the core is busy. Default on nRF, where RAM is short.
+#ifndef CIOT_CONFIG_EVENT_SLOT
+#if defined(CIOT_PLATFORM_NRF)
+#define CIOT_CONFIG_EVENT_SLOT 0
+#else
+#define CIOT_CONFIG_EVENT_SLOT 1
+#endif
+#endif
+
 #if defined(CIOT_TARGET_WIN) || defined(CIOT_TARGET_LINUX)
 #include "mongoose.h"
 extern struct mg_mgr mg;
@@ -102,6 +118,18 @@ typedef struct ciot_direct
 } ciot_direct_t;
 #endif
 
+#if CIOT_CONFIG_EVENT_SLOT == 1
+// An ack event waiting for ciot_task to hand it to the application (see CIOT_CONFIG_EVENT_SLOT).
+// in_use is taken by the sender before the copy; ready is set once the copy is complete.
+typedef struct ciot_event_slot
+{
+    ciot_event_t event;
+    ciot_iface_t *sender;
+    volatile bool in_use;
+    volatile bool ready;
+} ciot_event_slot_t;
+#endif
+
 struct ciot
 {
     ciot_iface_t iface;
@@ -113,6 +141,9 @@ struct ciot
     ciot_receiver_t receiver;
 #if CIOT_CONFIG_DIRECT_MSG == 1
     ciot_direct_t direct;
+#endif
+#if CIOT_CONFIG_EVENT_SLOT == 1
+    ciot_event_slot_t event_slot;
 #endif
     ciot_err_t error;
     ciot_storage_t storage;

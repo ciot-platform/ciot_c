@@ -16,8 +16,9 @@
 #include "ciot_timer.h"
 #include "ciot_serializer_pb.h"
 
-// Short critical sections around the flag that guards the direct dispatch buffer (see ciot_direct_lock).
-#if CIOT_CONFIG_DIRECT_MSG != 1
+// Short critical sections around the flags that guard the direct dispatch buffer and the event
+// slot (see ciot_flag_lock).
+#if CIOT_CONFIG_DIRECT_MSG != 1 && CIOT_CONFIG_EVENT_SLOT != 1
 // Not used
 #elif defined(CIOT_PLATFORM_NRF)
 #include "app_util_platform.h"
@@ -57,6 +58,15 @@ static ciot_err_t ciot_process_direct_msg(ciot_t self, ciot_iface_t *sender, cio
 static void ciot_dispatch_msg(ciot_t self, ciot_iface_t *sender, ciot_event_t *event);
 static ciot_err_t ciot_iface_event_handler(ciot_iface_t *sender, ciot_event_t *event, void *event_args);
 static ciot_err_t ciot_reject_busy(ciot_t self, ciot_iface_t *sender, ciot_event_t *event);
+#if CIOT_CONFIG_DIRECT_MSG == 1 || CIOT_CONFIG_EVENT_SLOT == 1
+static bool ciot_flag_lock(volatile bool *flag);
+static void ciot_flag_unlock(volatile bool *flag);
+#endif
+#if CIOT_CONFIG_EVENT_SLOT == 1
+static bool ciot_flag_get(volatile bool *flag);
+static ciot_err_t ciot_event_slot_put(ciot_t self, ciot_iface_t *sender, ciot_event_t *event);
+static void ciot_event_slot_task(ciot_t self);
+#endif
 
 #ifdef CIOT_MG_ENABLED
 struct mg_mgr mg;
@@ -113,6 +123,10 @@ ciot_err_t ciot_task(ciot_t self)
     #endif
     
     CIOT_ERR_NULL_CHECK(self);
+
+#if CIOT_CONFIG_EVENT_SLOT == 1
+    ciot_event_slot_task(self);
+#endif
     
     switch (self->status.state)
     {
@@ -624,6 +638,24 @@ static ciot_err_t ciot_iface_event_handler(ciot_iface_t *sender, ciot_event_t *e
     }
 #endif
 
+#if CIOT_CONFIG_EVENT_SLOT == 1
+    // An ack of an iface with no request pending on it has nothing to answer: it only goes to the
+    // application. It waits in the event slot for ciot_task instead of taking the receiver, so the
+    // core does not go busy for it and it is not dropped while the core is busy. While the slot is
+    // in use it follows the receiver path below.
+    if (ciot_iface_event_is_ack(event->type) &&
+        sender->req_status.state == CIOT_IFACE_REQ_STATE_IDLE &&
+        (self->status.state == CIOT_STATE_STARTED ||
+         self->status.state == CIOT_STATE_BUSY ||
+         self->status.state == CIOT_STATE_PENDING_EVENT))
+    {
+        if (ciot_event_slot_put(self, sender, event) == CIOT_ERR_OK)
+        {
+            return CIOT_ERR_OK;
+        }
+    }
+#endif
+
     // PENDING_EVENT holds the event that answers the current request until the next
     // ciot_busy_task(); an event from another iface must not overwrite it either
     if (self->status.state == CIOT_STATE_BUSY || self->status.state == CIOT_STATE_PENDING_EVENT)
@@ -759,52 +791,13 @@ static bool ciot_msg_needs_receiver(ciot_iface_t *sender, ciot_msg_t *msg)
            sender->req_status.state != CIOT_IFACE_REQ_STATE_IDLE;
 }
 
-// Test-and-set of direct.in_use. nRF, ESP32 and ESP8266 use a critical section (senders run in
-// interrupts or in other tasks); elsewhere an atomic builtin when the compiler has one.
-static bool ciot_direct_lock(ciot_direct_t *direct)
-{
-#if defined(CIOT_CORE_CRITICAL_ENTER)
-    bool locked = false;
-    CIOT_CORE_CRITICAL_ENTER();
-    if(!direct->in_use)
-    {
-        direct->in_use = true;
-        locked = true;
-    }
-    CIOT_CORE_CRITICAL_EXIT();
-    return locked;
-#elif defined(__GNUC__) || defined(__clang__)
-    return !__atomic_test_and_set((void *)&direct->in_use, __ATOMIC_ACQUIRE);
-#else
-    if(direct->in_use)
-    {
-        return false;
-    }
-    direct->in_use = true;
-    return true;
-#endif
-}
-
-static void ciot_direct_unlock(ciot_direct_t *direct)
-{
-#if defined(CIOT_CORE_CRITICAL_ENTER)
-    CIOT_CORE_CRITICAL_ENTER();
-    direct->in_use = false;
-    CIOT_CORE_CRITICAL_EXIT();
-#elif defined(__GNUC__) || defined(__clang__)
-    __atomic_clear((void *)&direct->in_use, __ATOMIC_RELEASE);
-#else
-    direct->in_use = false;
-#endif
-}
-
 // Decodes a raw message apart from receiver.event and, if it does not need the receiver, hands it
 // to the application handler. Returns CIOT_ERR_OK when handled, CIOT_ERR_DESERIALIZATION when it
 // was dropped, and CIOT_ERR_BUSY when it must follow the receiver path (it needs the receiver, or
 // the direct buffer is in use by another sender).
 static ciot_err_t ciot_process_direct_msg(ciot_t self, ciot_iface_t *sender, ciot_event_t *event)
 {
-    if(!ciot_direct_lock(&self->direct))
+    if(!ciot_flag_lock(&self->direct.in_use))
     {
         return CIOT_ERR_BUSY;
     }
@@ -826,10 +819,104 @@ static ciot_err_t ciot_process_direct_msg(ciot_t self, ciot_iface_t *sender, cio
         }
     }
 
-    ciot_direct_unlock(&self->direct);
+    ciot_flag_unlock(&self->direct.in_use);
     return err;
 }
 #endif // CIOT_CONFIG_DIRECT_MSG
+
+#if CIOT_CONFIG_DIRECT_MSG == 1 || CIOT_CONFIG_EVENT_SLOT == 1
+// Test-and-set of a flag shared with the senders. nRF, ESP32 and ESP8266 use a critical section
+// (senders run in interrupts or in other tasks); elsewhere an atomic builtin when the compiler has one.
+static bool ciot_flag_lock(volatile bool *flag)
+{
+#if defined(CIOT_CORE_CRITICAL_ENTER)
+    bool locked = false;
+    CIOT_CORE_CRITICAL_ENTER();
+    if(!*flag)
+    {
+        *flag = true;
+        locked = true;
+    }
+    CIOT_CORE_CRITICAL_EXIT();
+    return locked;
+#elif defined(__GNUC__) || defined(__clang__)
+    return !__atomic_test_and_set((void *)flag, __ATOMIC_ACQUIRE);
+#else
+    if(*flag)
+    {
+        return false;
+    }
+    *flag = true;
+    return true;
+#endif
+}
+
+static void ciot_flag_unlock(volatile bool *flag)
+{
+#if defined(CIOT_CORE_CRITICAL_ENTER)
+    CIOT_CORE_CRITICAL_ENTER();
+    *flag = false;
+    CIOT_CORE_CRITICAL_EXIT();
+#elif defined(__GNUC__) || defined(__clang__)
+    __atomic_clear((void *)flag, __ATOMIC_RELEASE);
+#else
+    *flag = false;
+#endif
+}
+#endif
+
+#if CIOT_CONFIG_EVENT_SLOT == 1
+// Reads a flag set by another context, with the same ordering as ciot_flag_lock: what was written
+// before the flag was set is visible once it reads true.
+static bool ciot_flag_get(volatile bool *flag)
+{
+#if defined(CIOT_CORE_CRITICAL_ENTER)
+    CIOT_CORE_CRITICAL_ENTER();
+    bool value = *flag;
+    CIOT_CORE_CRITICAL_EXIT();
+    return value;
+#elif defined(__GNUC__) || defined(__clang__)
+    return __atomic_load_n(flag, __ATOMIC_ACQUIRE);
+#else
+    return *flag;
+#endif
+}
+
+// Called by the sender, in its own context (the ESP32 HTTP client reports from its worker task).
+// Returns CIOT_ERR_BUSY when the slot still holds an event that ciot_task has not delivered.
+static ciot_err_t ciot_event_slot_put(ciot_t self, ciot_iface_t *sender, ciot_event_t *event)
+{
+    ciot_event_slot_t *slot = &self->event_slot;
+    if(!ciot_flag_lock(&slot->in_use))
+    {
+        return CIOT_ERR_BUSY;
+    }
+    slot->event = *event;
+    slot->sender = sender;
+    // Published after the copy: ciot_event_slot_task only reads an event that is complete.
+    ciot_flag_lock(&slot->ready);
+    return CIOT_ERR_OK;
+}
+
+// Hands the event in the slot to the application, from ciot_task, as ciot_busy_task would have.
+static void ciot_event_slot_task(ciot_t self)
+{
+    ciot_event_slot_t *slot = &self->event_slot;
+    if(!ciot_flag_get(&slot->ready))
+    {
+        return;
+    }
+    ciot_event_t *event = &slot->event;
+    if(self->iface.event_handler != NULL &&
+       (event->msg.has_proxy == false || event->msg.proxy.state == CIOT_PROXY_STATE_READY_TO_PROCESS))
+    {
+        self->iface.event_handler(slot->sender, event, self->iface.event_args);
+    }
+    slot->sender = NULL;
+    ciot_flag_unlock(&slot->ready);
+    ciot_flag_unlock(&slot->in_use);
+}
+#endif
 
 // Error reply to a CUSTOM msg. Sent with ciot_iface_send_msg instead of ciot_iface_send_error,
 // which clears the sender's pending request: the CUSTOM msg is not the answer to that request, and
