@@ -154,6 +154,13 @@ ciot_err_t ciot_http_client_set_header(ciot_http_client_t self, const char *name
  * or stop; the returned structure is an independent copy owned by the caller.
  */
 ciot_err_t ciot_http_client_get_response(ciot_http_client_t self, ciot_http_client_response_t *response);
+/**
+ * Returns the id of the request accepted last. It changes when a new request is accepted (also
+ * one sent through CIoT Core) and when stop() cancels, and stays the same when a request ends.
+ * A caller keeps the id read right after ciot_http_client_request() to tell its own completion
+ * from a later request on the same client.
+ */
+uint32_t ciot_http_client_get_request_id(ciot_http_client_t self);
 
 #ifdef __cplusplus
 }

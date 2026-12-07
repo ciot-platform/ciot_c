@@ -50,4 +50,10 @@ ciot_err_t ciot_http_client_request_start(ciot_http_client_t self)
     return CIOT_ERR_NOT_IMPLEMENTED;
 }
 
+bool ciot_http_client_request_busy(ciot_http_client_t self)
+{
+    (void)self;
+    return false;
+}
+
 #endif // CIOT_CONFIG_FEATURE_HTTP_CLIENT == 1

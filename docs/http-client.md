@@ -59,6 +59,8 @@ The request fields are copied before `ciot_http_client_request()` returns. The s
 
 `Content-Length` and `Transfer-Encoding` are controlled by the transport and are rejected as user-supplied headers. This guarantees one explicit non-chunked body length.
 
+The URL goes verbatim into the request line and the Content-Type into a header, so both are validated before anything is copied: a URL with CR, LF, spaces or other control characters is rejected with `CIOT_ERR_INVALID_ARG`, and a Content-Type (request or `start()` config) with CR or LF with `CIOT_ERR_INVALID_HEADER`, like header names and values.
+
 ## Events and errors
 
 - `DONE`: a complete HTTP response was received, including 3xx/4xx/5xx responses.
@@ -66,7 +68,11 @@ The request fields are copied before `ciot_http_client_request()` returns. The s
 - `STOPPED`: cancellation of an active request by `ciot_http_client_stop()`.
 - `MSG`: CIoT Core transport response when `send_data()` sent a serialized `ciot_msg_t`.
 
-There is one terminal event per accepted request. A core transport response larger than the generic `ciot_event.raw` capacity is rejected instead of being delivered as a partial message; use the native HTTP request API for application bodies larger than a CIoT message.
+There is one terminal event per accepted request. `HttpClientStatus` metadata (`http_status`, `response_size`, `expected_size`, `truncated`, `complete`) always describes the current response: it is reset when a request is accepted and when `stop()` clears the response. `expected_size` is the advertised `Content-Length`, zero when the response is chunked or close-delimited.
+
+Through CIoT Core, `SET_HEADER` and a `STOP` with no active request are answered at once, since they emit no event; a `STOP` of an active request is answered by its `STOPPED` event, and `SEND` by its terminal event.
+
+`ciot_http_client_get_request_id()` returns the id of the request accepted last. It changes when a request is accepted (also one sent through CIoT Core) and on `stop()`. An application that shares the client with Core keeps the id read right after `ciot_http_client_request()` and polls `ciot_http_client_get_status()` to tell its own completion apart, without depending on Core delivering the terminal event. A core transport response larger than the generic `ciot_event.raw` capacity is rejected instead of being delivered as a partial message; use the native HTTP request API for application bodies larger than a CIoT message.
 
 ## Compile-time capacities
 
@@ -84,10 +90,16 @@ The public buffers are independent from `CIOT_CONFIG_MSG_SIZE`:
 
 The ESP-IDF stack macro is measured in bytes, as required by `xTaskCreate()` in ESP-IDF.
 
-Each capacity is compile-time configurable. Oversized data is rejected before copying or sending. The protobuf request remains bounded by the nanopb options and is intended for CIoT iface control; larger application request bodies should use `ciot_http_client_request()` directly.
+Each capacity is compile-time configurable. Oversized data is rejected before copying or sending.
+
+The response capacity also bounds what is buffered while the response arrives. Mongoose buffers the whole body before it reports the message, so the client checks every read: a `Content-Length` over the capacity ends the request at the headers, and a chunked or close-delimited body ends as soon as its decoded size passes the capacity. Both end with `ERROR`/`CIOT_ERR_OVERFLOW`, `truncated` set and the first bytes kept, as on ESP-IDF. The protobuf request remains bounded by the nanopb options and is intended for CIoT iface control; larger application request bodies should use `ciot_http_client_request()` directly.
 
 ## Ownership
 
 The client owns copied request data and the latest response buffer. `ciot_http_client_get_response()` returns a snapshot owned by the caller. The internal response is replaced by the next request or cleared by `stop()`. The ESP-IDF and Mongoose callbacks are protected by a request generation, so callbacks from cancelled or reused clients cannot complete a newer request.
+
+On Mongoose, the connection is published on `MG_EV_OPEN`, inside `mg_http_connect()`, because `CONNECT`, `ERROR` and `CLOSE` can be emitted before it returns. Every terminal path drops the stored connection before Mongoose frees it, so `stop()` after a timeout never touches a freed connection.
+
+On ESP-IDF, the request runs on a worker task that owns the `esp_http_client` handle. `stop()` does not call `esp_http_client_cancel_request()`, which closes and reconnects the transport and is not safe while `perform()` runs on another task: it flags the cancellation, and the worker checks the flag before creating the handle and right before `perform()`, so a request stopped before the transport starts is never sent. A request already being performed runs until it ends (bounded by its timeout) and its result is dropped. Until that worker exits, a new request returns `CIOT_ERR_BUSY` without touching the request buffers the worker still reads.
 
 On ESP-IDF, the HTTP client allocates its own `ciot_iface` event buffer because terminal events are delivered from the dedicated HTTP task.

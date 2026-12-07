@@ -60,6 +60,26 @@ static void server_handler(struct mg_connection *connection, int event, void *ev
         mg_http_reply(connection, 404, "Content-Type: text/plain\r\n", "missing");
         return;
     }
+    if (mg_match(message->uri, mg_str("/chunked"), NULL))
+    {
+        mg_printf(connection, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n");
+        mg_http_printf_chunk(connection, "ok");
+        mg_http_printf_chunk(connection, "");
+        return;
+    }
+    if (mg_match(message->uri, mg_str("/chunked-large"), NULL))
+    {
+        static char chunk[513];
+        memset(chunk, 'x', sizeof(chunk) - 1);
+        chunk[sizeof(chunk) - 1] = '\0';
+        mg_printf(connection, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n");
+        for (size_t sent = 0; sent <= CIOT_CONFIG_HTTP_CLIENT_RESPONSE_BODY_SIZE; sent += sizeof(chunk) - 1)
+        {
+            mg_http_printf_chunk(connection, "%s", chunk);
+        }
+        mg_http_printf_chunk(connection, "");
+        return;
+    }
     if (mg_match(message->uri, mg_str("/large"), NULL))
     {
         static uint8_t body[CIOT_CONFIG_HTTP_CLIENT_RESPONSE_BODY_SIZE + 1];
@@ -248,5 +268,189 @@ void test_ciot_http_client_timeout_and_limits(void)
     request.body = oversized;
     request.body_size = sizeof(oversized);
     TEST_ASSERT_EQUAL(CIOT_ERR_OVERFLOW, ciot_http_client_request(g_client, &request));
+
+    // stop() after a timeout must not touch the connection Mongoose already freed.
+    g_terminal_count = 0;
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_http_client_stop(g_client));
+    TEST_ASSERT_EQUAL(0, g_terminal_count);
+    http_client_teardown();
+}
+
+void test_ciot_http_client_rejects_crlf_injection(void)
+{
+    http_client_setup();
+    char url[96];
+    snprintf(url, sizeof(url), "%s/ok\r\nX-Injected: 1", g_base_url);
+    ciot_http_client_request_t request = {
+        .url = url,
+        .method = CIOT_HTTP_METHOD_GET,
+        .transport = CIOT_HTTP_TRANSPORT_TCP,
+        .timeout_ms = 1000,
+    };
+    TEST_ASSERT_EQUAL(CIOT_ERR_INVALID_ARG, ciot_http_client_request(g_client, &request));
+
+    snprintf(url, sizeof(url), "%s/ok", g_base_url);
+    request.content_type = "application/octet-stream\r\nContent-Length: 0";
+    TEST_ASSERT_EQUAL(CIOT_ERR_INVALID_HEADER, ciot_http_client_request(g_client, &request));
+
+    ciot_http_client_cfg_t cfg = CIOT_HTTP_CLIENT_CFG_INIT_ZERO;
+    strcpy(cfg.url, url);
+    strcpy(cfg.content_type, "text/plain\r\nX-Injected: 1");
+    TEST_ASSERT_EQUAL(CIOT_ERR_INVALID_HEADER, ciot_http_client_start(g_client, &cfg));
+    TEST_ASSERT_EQUAL(0, g_terminal_count);
+
+    // The client is still usable after the rejected requests.
+    request.content_type = NULL;
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_http_client_request(g_client, &request));
+    TEST_ASSERT_TRUE(wait_terminal(1000));
+    TEST_ASSERT_EQUAL(CIOT_EVENT_TYPE_DONE, g_terminal_event.type);
+    http_client_teardown();
+}
+
+void test_ciot_http_client_chunked_response(void)
+{
+    http_client_setup();
+    char url[80];
+    snprintf(url, sizeof(url), "%s/chunked", g_base_url);
+    ciot_http_client_request_t request = {
+        .url = url,
+        .method = CIOT_HTTP_METHOD_GET,
+        .transport = CIOT_HTTP_TRANSPORT_TCP,
+        .timeout_ms = 1000,
+    };
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_http_client_request(g_client, &request));
+    TEST_ASSERT_TRUE(wait_terminal(1000));
+    TEST_ASSERT_EQUAL(CIOT_EVENT_TYPE_DONE, g_terminal_event.type);
+
+    ciot_http_client_response_t response;
+    ciot_http_client_status_t status;
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_http_client_get_response(g_client, &response));
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_http_client_get_status(g_client, &status));
+    TEST_ASSERT_EQUAL_UINT32(2, response.body_size);
+    TEST_ASSERT_EQUAL_MEMORY("ok", response.body, 2);
+    // No Content-Length: the advertised size is unknown.
+    TEST_ASSERT_EQUAL_UINT32(0, response.expected_size);
+    TEST_ASSERT_EQUAL_UINT32(0, status.expected_size);
+    TEST_ASSERT_EQUAL_UINT32(2, status.response_size);
+    http_client_teardown();
+}
+
+void test_ciot_http_client_chunked_overflow(void)
+{
+    http_client_setup();
+    char url[80];
+    snprintf(url, sizeof(url), "%s/chunked-large", g_base_url);
+    ciot_http_client_request_t request = {
+        .url = url,
+        .method = CIOT_HTTP_METHOD_GET,
+        .transport = CIOT_HTTP_TRANSPORT_TCP,
+        .timeout_ms = 1000,
+    };
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_http_client_request(g_client, &request));
+    TEST_ASSERT_TRUE(wait_terminal(2000));
+    TEST_ASSERT_EQUAL(CIOT_EVENT_TYPE_ERROR, g_terminal_event.type);
+
+    ciot_http_client_response_t response;
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_http_client_get_response(g_client, &response));
+    TEST_ASSERT_EQUAL(CIOT_ERR_OVERFLOW, response.error);
+    TEST_ASSERT_TRUE(response.truncated);
+    TEST_ASSERT_FALSE(response.complete);
+    TEST_ASSERT_EQUAL_UINT16(200, response.status_code);
+    TEST_ASSERT_EQUAL_UINT32(CIOT_CONFIG_HTTP_CLIENT_RESPONSE_BODY_SIZE, response.body_size);
+    TEST_ASSERT_EQUAL_UINT8('x', response.body[0]);
+    TEST_ASSERT_EQUAL_UINT8('x', response.body[response.body_size - 1]);
+    http_client_teardown();
+}
+
+void test_ciot_http_client_status_metadata_reset(void)
+{
+    http_client_setup();
+    char url[80];
+    snprintf(url, sizeof(url), "%s/ok", g_base_url);
+    ciot_http_client_request_t request = {
+        .url = url,
+        .method = CIOT_HTTP_METHOD_GET,
+        .transport = CIOT_HTTP_TRANSPORT_TCP,
+        .timeout_ms = 1000,
+    };
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_http_client_request(g_client, &request));
+    TEST_ASSERT_TRUE(wait_terminal(1000));
+    ciot_http_client_status_t status;
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_http_client_get_status(g_client, &status));
+    TEST_ASSERT_EQUAL_UINT32(200, status.http_status);
+    TEST_ASSERT_TRUE(status.complete);
+
+    uint32_t first_id = ciot_http_client_get_request_id(g_client);
+
+    // A new request starts with clean metadata and a new id.
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_http_client_request(g_client, &request));
+    uint32_t second_id = ciot_http_client_get_request_id(g_client);
+    TEST_ASSERT_NOT_EQUAL(first_id, second_id);
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_http_client_get_status(g_client, &status));
+    TEST_ASSERT_EQUAL(CIOT_HTTP_CLIENT_STATE_CONNECTING, status.state);
+    TEST_ASSERT_EQUAL_UINT32(0, status.http_status);
+    TEST_ASSERT_EQUAL_UINT32(0, status.response_size);
+    TEST_ASSERT_FALSE(status.complete);
+
+    g_terminal_count = 0;
+    TEST_ASSERT_TRUE(wait_terminal(1000));
+    TEST_ASSERT_EQUAL(CIOT_EVENT_TYPE_DONE, g_terminal_event.type);
+    // The id stays the same when the request ends.
+    TEST_ASSERT_EQUAL_UINT32(second_id, ciot_http_client_get_request_id(g_client));
+
+    // stop() clears the response and its metadata together, and changes the id.
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_http_client_stop(g_client));
+    TEST_ASSERT_NOT_EQUAL(second_id, ciot_http_client_get_request_id(g_client));
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_http_client_get_status(g_client, &status));
+    TEST_ASSERT_EQUAL(CIOT_HTTP_CLIENT_STATE_IDLE, status.state);
+    TEST_ASSERT_EQUAL_UINT32(0, status.http_status);
+    TEST_ASSERT_EQUAL_UINT32(0, status.response_size);
+    TEST_ASSERT_FALSE(status.complete);
+    http_client_teardown();
+}
+
+static int g_core_tx_count;
+
+static ciot_err_t core_capture_send_data(ciot_iface_t *iface, uint8_t *data, int size)
+{
+    (void)iface;
+    (void)data;
+    (void)size;
+    g_core_tx_count++;
+    return CIOT_ERR_OK;
+}
+
+void test_ciot_http_client_core_sync_commands_reply(void)
+{
+    http_client_setup();
+    ciot_iface_t *target = (ciot_iface_t *)g_client;
+    ciot_iface_t sender = {0};
+    sender.info.id = 2;
+    sender.info.type = CIOT_IFACE_TYPE_UART;
+    sender.send_data = core_capture_send_data;
+    g_core_tx_count = 0;
+
+    ciot_msg_t msg = {0};
+    msg.id = 7;
+    msg.has_iface = true;
+    msg.iface = target->info;
+    msg.has_data = true;
+    msg.data.which_type = CIOT_MSG_DATA_HTTP_CLIENT_TAG;
+    msg.data.http_client.which_type = CIOT_HTTP_CLIENT_DATA_REQUEST_TAG;
+    msg.data.http_client.request.which_type = CIOT_HTTP_CLIENT_REQ_SET_HEADER_TAG;
+    strcpy(msg.data.http_client.request.set_header.header, "X-Test");
+    strcpy(msg.data.http_client.request.set_header.value, "yes");
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_iface_process_msg(target, &msg, &sender));
+    TEST_ASSERT_EQUAL(CIOT_IFACE_REQ_STATE_IDLE, target->req_status.state);
+    TEST_ASSERT_EQUAL(1, g_core_tx_count);
+
+    // Idle stop emits no STOPPED event, so Core must answer it right away.
+    memset(&msg.data, 0, sizeof(msg.data));
+    msg.data.which_type = CIOT_MSG_DATA_HTTP_CLIENT_TAG;
+    msg.data.http_client.which_type = CIOT_HTTP_CLIENT_DATA_STOP_TAG;
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_iface_process_msg(target, &msg, &sender));
+    TEST_ASSERT_EQUAL(CIOT_IFACE_REQ_STATE_IDLE, target->req_status.state);
+    TEST_ASSERT_EQUAL(2, g_core_tx_count);
+    TEST_ASSERT_EQUAL(0, g_terminal_count);
     http_client_teardown();
 }

@@ -21,6 +21,8 @@ static ciot_err_t ciot_http_client_copy_header(ciot_http_client_owned_header_t *
 static ciot_err_t ciot_http_client_copy_request_headers(ciot_http_client_base_t *base,
                                                          const ciot_http_client_request_t *request);
 static bool ciot_http_client_header_value_is_valid(const char *value);
+static bool ciot_http_client_url_is_valid(const char *url);
+static void ciot_http_client_reset_status_metadata(ciot_http_client_base_t *base);
 static bool ciot_http_client_header_equals(const char *a, const char *b);
 static ciot_err_t ciot_http_client_finish_request(ciot_http_client_base_t *base,
                                                    uint32_t generation, ciot_event_type_t event_type);
@@ -43,9 +45,13 @@ ciot_err_t ciot_http_client_base_start(ciot_http_client_base_t *base, ciot_http_
 {
     CIOT_ERR_NULL_CHECK(base);
     CIOT_ERR_NULL_CHECK(cfg);
-    if (cfg->url[0] == '\0')
+    if (cfg->url[0] == '\0' || !ciot_http_client_url_is_valid(cfg->url))
     {
         return CIOT_ERR_INVALID_ARG;
+    }
+    if (!ciot_http_client_header_value_is_valid(cfg->content_type))
+    {
+        return CIOT_ERR_INVALID_HEADER;
     }
     base->cfg = *cfg;
     base->started = true;
@@ -103,6 +109,11 @@ ciot_err_t ciot_http_client_get_response(ciot_http_client_t self, ciot_http_clie
     CIOT_ERR_NULL_CHECK(response);
     *response = ((ciot_http_client_base_t *)self)->response;
     return CIOT_ERR_OK;
+}
+
+uint32_t ciot_http_client_get_request_id(ciot_http_client_t self)
+{
+    return self != NULL ? ((ciot_http_client_base_t *)self)->generation : 0;
 }
 
 ciot_err_t ciot_http_client_set_header(ciot_http_client_t self, const char *name, const char *value)
@@ -176,12 +187,14 @@ ciot_err_t ciot_http_client_base_prepare(ciot_http_client_base_t *base,
 {
     CIOT_ERR_NULL_CHECK(base);
     CIOT_ERR_NULL_CHECK(request);
-    if (base->active)
+    // Checked before any buffer is touched: a cancelled ESP32 worker may still be reading them.
+    if (base->active || ciot_http_client_request_busy((ciot_http_client_t)base))
     {
         return CIOT_ERR_BUSY;
     }
     const char *url = request->url != NULL ? request->url : base->cfg.url;
-    if (url == NULL || url[0] == '\0' || strlen(url) >= sizeof(base->request.url))
+    if (url == NULL || url[0] == '\0' || strlen(url) >= sizeof(base->request.url) ||
+        !ciot_http_client_url_is_valid(url))
     {
         return CIOT_ERR_INVALID_ARG;
     }
@@ -192,6 +205,11 @@ ciot_err_t ciot_http_client_base_prepare(ciot_http_client_base_t *base,
     if (request->body_size > 0 && request->body == NULL)
     {
         return CIOT_ERR_NULL_ARG;
+    }
+    if (request->content_type != NULL &&
+        !ciot_http_client_header_value_is_valid(request->content_type))
+    {
+        return CIOT_ERR_INVALID_HEADER;
     }
     if (request->content_type != NULL &&
         strlen(request->content_type) >= sizeof(base->request.content_type))
@@ -221,8 +239,8 @@ ciot_err_t ciot_http_client_base_prepare(ciot_http_client_base_t *base,
     base->generation++;
     base->active = true;
     base->core_request = core_request;
+    ciot_http_client_reset_status_metadata(base);
     base->status.state = CIOT_HTTP_CLIENT_STATE_CONNECTING;
-    base->status.error = CIOT_ERR_OK;
     return CIOT_ERR_OK;
 }
 
@@ -331,6 +349,7 @@ void ciot_http_client_base_cancel(ciot_http_client_base_t *base)
     base->core_request = false;
     base->status.state = CIOT_HTTP_CLIENT_STATE_IDLE;
     memset(&base->response, 0, sizeof(base->response));
+    ciot_http_client_reset_status_metadata(base);
     if (was_active)
     {
         ciot_iface_send_event_type(&base->iface, CIOT_EVENT_TYPE_STOPPED);
@@ -381,6 +400,30 @@ static ciot_err_t ciot_http_client_copy_header(ciot_http_client_owned_header_t *
     strcpy(dst->name, name);
     strcpy(dst->value, value);
     return CIOT_ERR_OK;
+}
+
+static void ciot_http_client_reset_status_metadata(ciot_http_client_base_t *base)
+{
+    base->status.error = CIOT_ERR_OK;
+    base->status.http_status = 0;
+    base->status.response_size = 0;
+    base->status.expected_size = 0;
+    base->status.truncated = false;
+    base->status.complete = false;
+}
+
+// The URL goes verbatim into the request line, so CR/LF, spaces and other control characters
+// could inject headers or a second request.
+static bool ciot_http_client_url_is_valid(const char *url)
+{
+    for (const unsigned char *p = (const unsigned char *)url; *p != '\0'; p++)
+    {
+        if (*p <= ' ' || *p == 0x7F)
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
 static bool ciot_http_client_header_value_is_valid(const char *value)
@@ -478,15 +521,35 @@ static ciot_err_t ciot_http_client_process_data(ciot_iface_t *iface, ciot_msg_da
 {
     CIOT_ERR_TYPE_CHECK(data->which_type, CIOT_MSG_DATA_HTTP_CLIENT_TAG);
     ciot_http_client_t self = iface->ptr;
+    ciot_http_client_base_t *base = (ciot_http_client_base_t *)self;
     ciot_http_client_data_t *http_client = &data->http_client;
     switch (http_client->which_type)
     {
     case CIOT_HTTP_CLIENT_DATA_STOP_TAG:
-        return ciot_http_client_stop(self);
+    {
+        // Stopping an active request is acked by its STOPPED event; an idle stop emits no event,
+        // so Core answers it right away.
+        bool was_active = base->active;
+        ciot_err_t err = ciot_http_client_stop(self);
+        if (err == CIOT_ERR_OK && !was_active)
+        {
+            base->iface.req_status.state = CIOT_IFACE_REQ_STATE_IDLE;
+        }
+        return err;
+    }
     case CIOT_HTTP_CLIENT_DATA_CONFIG_TAG:
         return ciot_http_client_start(self, &http_client->config);
     case CIOT_HTTP_CLIENT_DATA_REQUEST_TAG:
-        return ciot_http_client_process_req(self, &http_client->request);
+    {
+        ciot_err_t err = ciot_http_client_process_req(self, &http_client->request);
+        // SET_HEADER is synchronous and emits no event; SEND is answered by its terminal event.
+        if (err == CIOT_ERR_OK &&
+            http_client->request.which_type == CIOT_HTTP_CLIENT_REQ_SET_HEADER_TAG)
+        {
+            base->iface.req_status.state = CIOT_IFACE_REQ_STATE_IDLE;
+        }
+        return err;
+    }
     default:
         return CIOT_ERR_INVALID_TYPE;
     }
