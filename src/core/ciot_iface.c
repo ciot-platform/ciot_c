@@ -9,6 +9,8 @@
  * 
  */
 
+#include <stdlib.h>
+#include <string.h>
 #include "ciot_types.h"
 #include "ciot_iface.h"
 #include "ciot_log.h"
@@ -91,38 +93,46 @@ ciot_err_t ciot_iface_send_event(ciot_iface_t *self, ciot_event_t *event)
     return self->event_handler(self, event, self->event_args);
 }
 
-static ciot_event_t event = { 0 };
+// Used by the ifaces without their own event buffer (ciot_iface_t.event_buf).
+static ciot_event_t shared_event = { 0 };
+
+static ciot_event_t *ciot_iface_event_buf(ciot_iface_t *self)
+{
+    return self->event_buf != NULL ? self->event_buf : &shared_event;
+}
 
 ciot_err_t ciot_iface_send_event_type(ciot_iface_t *self, ciot_event_type_t event_type)
 {
     CIOT_ERR_NULL_CHECK(self);
-    event.type = event_type;
-    event.which_data = CIOT_EVENT_MSG_TAG;
-    event.msg.error = CIOT_ERR_OK;
-    event.msg.has_iface = true;
-    event.msg.iface = self->info;
-    event.msg.has_data = true;
-    event.msg.data.which_type = CIOT_MSG_DATA_GET_DATA_TAG;
-    event.msg.data.get_data.type = CIOT_DATA_TYPE_STATUS;
-    CIOT_ERR_RETURN(self->get_data(self, &event.msg.data));
+    ciot_event_t *event = ciot_iface_event_buf(self);
+    event->type = event_type;
+    event->which_data = CIOT_EVENT_MSG_TAG;
+    event->msg.error = CIOT_ERR_OK;
+    event->msg.has_iface = true;
+    event->msg.iface = self->info;
+    event->msg.has_data = true;
+    event->msg.data.which_type = CIOT_MSG_DATA_GET_DATA_TAG;
+    event->msg.data.get_data.type = CIOT_DATA_TYPE_STATUS;
+    CIOT_ERR_RETURN(self->get_data(self, &event->msg.data));
     CIOT_LOGD(TAG, "Sending event from iface: %s", ciot_iface_to_str(self));
-    return ciot_iface_send_event(self, &event);
+    return ciot_iface_send_event(self, event);
 }
 
 ciot_err_t ciot_iface_send_event_data(ciot_iface_t *self, ciot_event_type_t event_type, uint8_t *data, int size)
 {
     CIOT_ERR_NULL_CHECK(self);
     CIOT_ERR_NULL_CHECK(data);
-    if(size > (int)sizeof(event.raw.bytes))
+    ciot_event_t *event = ciot_iface_event_buf(self);
+    if(size > (int)sizeof(event->raw.bytes))
     {
-        CIOT_LOGW(TAG, "Event data truncated: %d > %d", size, (int)sizeof(event.raw.bytes));
-        size = sizeof(event.raw.bytes);
+        CIOT_LOGW(TAG, "Event data truncated: %d > %d", size, (int)sizeof(event->raw.bytes));
+        size = sizeof(event->raw.bytes);
     }
-    event.type = event_type;
-    event.which_data = CIOT_EVENT_RAW_TAG;
-    event.raw.size = size;
-    memcpy(event.raw.bytes, data, size);
-    return ciot_iface_send_event(self, &event);
+    event->type = event_type;
+    event->which_data = CIOT_EVENT_RAW_TAG;
+    event->raw.size = size;
+    memcpy(event->raw.bytes, data, size);
+    return ciot_iface_send_event(self, event);
 }
 
 ciot_err_t ciot_iface_process_msg(ciot_iface_t *self, ciot_msg_t *msg, ciot_iface_t *sender)
@@ -154,6 +164,8 @@ ciot_err_t ciot_iface_process_msg(ciot_iface_t *self, ciot_msg_t *msg, ciot_ifac
 
 ciot_err_t ciot_iface_process_data(ciot_iface_t *self, uint8_t *data, int size, ciot_event_type_t event_type)
 {
+    CIOT_ERR_NULL_CHECK(self);
+    ciot_event_t *event = ciot_iface_event_buf(self);
     if(self->decoder != NULL)
     {
         for (size_t i = 0; i < size; i++)
@@ -162,24 +174,24 @@ ciot_err_t ciot_iface_process_data(ciot_iface_t *self, uint8_t *data, int size, 
             if(self->decoder->state == CIOT_DECODER_STATE_DONE)
             {
                 int decoded_size = self->decoder->result.size;
-                if(decoded_size > (int)sizeof(event.raw.bytes)) return CIOT_ERR_SMALL_RAW;
-                event.type = event_type;
-                event.which_data = CIOT_EVENT_RAW_TAG;
-                event.raw.size = decoded_size;
-                memcpy(event.raw.bytes, self->decoder->result.buf, decoded_size);
-                return ciot_iface_send_event(self, &event);
+                if(decoded_size > (int)sizeof(event->raw.bytes)) return CIOT_ERR_SMALL_RAW;
+                event->type = event_type;
+                event->which_data = CIOT_EVENT_RAW_TAG;
+                event->raw.size = decoded_size;
+                memcpy(event->raw.bytes, self->decoder->result.buf, decoded_size);
+                return ciot_iface_send_event(self, event);
             }
         }
         return CIOT_ERR_OK;
     }
     else
     {
-        if(size > (int)sizeof(event.raw.bytes)) return CIOT_ERR_SMALL_RAW;
-        event.type = event_type;
-        event.which_data = CIOT_EVENT_RAW_TAG;
-        event.raw.size = size;
-        memcpy(event.raw.bytes, data, size);
-        return ciot_iface_send_event(self, &event);
+        if(size > (int)sizeof(event->raw.bytes)) return CIOT_ERR_SMALL_RAW;
+        event->type = event_type;
+        event->which_data = CIOT_EVENT_RAW_TAG;
+        event->raw.size = size;
+        memcpy(event->raw.bytes, data, size);
+        return ciot_iface_send_event(self, event);
     }
 }
 
@@ -213,6 +225,29 @@ ciot_err_t ciot_iface_set_decoder(ciot_iface_t *self, ciot_decoder_t decoder)
 {
     CIOT_ERR_NULL_CHECK(self);
     self->decoder = decoder;
+    return CIOT_ERR_OK;
+}
+
+ciot_err_t ciot_iface_set_event_buf(ciot_iface_t *self, ciot_event_t *event_buf)
+{
+    CIOT_ERR_NULL_CHECK(self);
+    self->event_buf = event_buf;
+    return CIOT_ERR_OK;
+}
+
+// Gives the iface its own event buffer, once (it is kept for the life of the iface, also across
+// stop/start). Without memory the iface keeps the shared buffer.
+ciot_err_t ciot_iface_alloc_event_buf(ciot_iface_t *self)
+{
+    CIOT_ERR_NULL_CHECK(self);
+    if(self->event_buf != NULL) return CIOT_ERR_OK;
+    ciot_event_t *event_buf = calloc(1, sizeof(ciot_event_t));
+    if(event_buf == NULL)
+    {
+        CIOT_LOGE(TAG, "%s: no memory for its event buffer, using the shared one", ciot_iface_to_str(self));
+        return CIOT_ERR_NO_MEMORY;
+    }
+    self->event_buf = event_buf;
     return CIOT_ERR_OK;
 }
 
@@ -345,6 +380,11 @@ static ciot_err_t ciot_iface_send(ciot_iface_t *self, ciot_msg_t *msg)
 
 static ciot_err_t ciot_iface_process_data_result(ciot_iface_t *self, ciot_iface_t *sender, ciot_msg_t *msg, ciot_err_t error)
 {
+    if(msg->error != CIOT_ERR_OK)
+    {
+        // A failed request will not be acknowledged by an event, so release the iface.
+        self->req_status.state = CIOT_IFACE_REQ_STATE_IDLE;
+    }
     if(self->req_status.state == CIOT_IFACE_REQ_STATE_IDLE || msg->error != CIOT_ERR_OK) 
     {
         return ciot_iface_send_rsp(sender, msg);

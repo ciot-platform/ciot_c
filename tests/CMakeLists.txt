@@ -8,6 +8,7 @@ cmake_minimum_required(VERSION 3.10...3.25)
 include(../common/Common.cmake)
 
 project(tests)
+enable_testing()
 
 add_library(unity STATIC unity/src/unity.c)
 
@@ -32,6 +33,7 @@ add_executable(${PROJECT_NAME}
 )
 
 target_link_libraries(${PROJECT_NAME} unity)
+add_test(NAME ciot_tests COMMAND ${PROJECT_NAME})
 
 if (WIN32)
     target_link_libraries(${PROJECT_NAME} iphlpapi ws2_32 bcrypt)

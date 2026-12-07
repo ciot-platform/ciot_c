@@ -198,8 +198,9 @@ ciot_err_t ciot_get_ifaces_info(ciot_t self, ciot_info_t *info)
 {
     CIOT_ERR_NULL_CHECK(self);
     CIOT_ERR_NULL_CHECK(info);
-    info->ifaces_count = self->ifaces.count;
-    for (size_t i = 0; i < self->ifaces.count; i++)
+    const size_t capacity = sizeof(info->ifaces) / sizeof(info->ifaces[0]);
+    info->ifaces_count = self->ifaces.count < capacity ? self->ifaces.count : capacity;
+    for (size_t i = 0; i < info->ifaces_count; i++)
     {
         if(self->ifaces.list[i] != NULL)
         {
@@ -431,10 +432,11 @@ static ciot_err_t ciot_busy_task(ciot_t self)
                 ciot_event_type_t prev_type = event->type;
                 event->msg.id = sender->req_status.id;
                 event->type = CIOT_EVENT_TYPE_DONE;
-                ciot_iface_send_rsp(self->ifaces.list[sender->req_status.iface.id], &event->msg);
+                ciot_iface_t *response_iface = self->ifaces.list[sender->req_status.iface.id];
+                sender->req_status.state = CIOT_IFACE_REQ_STATE_IDLE;
+                ciot_iface_send_rsp(response_iface, &event->msg);
                 event->type = prev_type;
             // }
-            sender->req_status.state = CIOT_IFACE_REQ_STATE_IDLE;
         }
         CIOT_LOGI(TAG, "Event processed");
     }
@@ -539,12 +541,16 @@ static ciot_err_t ciot_set_iface_list(ciot_t self, ciot_iface_t *ifaces[], int c
 
     self->ifaces.list = ifaces;
     self->ifaces.count = count;
-    self->status.ifaces_count = count;
+    const size_t capacity = sizeof(self->status.ifaces) / sizeof(self->status.ifaces[0]);
+    self->status.ifaces_count = (size_t)count < capacity ? (size_t)count : capacity;
 
     for (int i = 0; i < count; i++)
     {
         ciot_iface_t *iface = self->ifaces.list[i];
-        self->status.ifaces[i].type = iface ? iface->info.type : CIOT_IFACE_TYPE_UNDEFINED;
+        if (i < (int)capacity)
+        {
+            self->status.ifaces[i].type = iface ? iface->info.type : CIOT_IFACE_TYPE_UNDEFINED;
+        }
         if (iface != NULL)
         {
             iface->info.id = i;
@@ -575,22 +581,21 @@ static ciot_err_t ciot_iface_event_handler(ciot_iface_t *sender, ciot_event_t *e
 
     CIOT_LOGD(TAG, "evt: %s(%lu): %s", ciot_iface_to_str(sender), (long unsigned int)sender->info.id, ciot_event_to_str(event));
 
-    if(sender->info.id < sizeof(self->status.ifaces))
+    ciot_iface_state_t event_state = CIOT_IFACE_STATE_STOPPED;
+    bool changes_state = event->type == CIOT_EVENT_TYPE_STARTED ||
+                        event->type == CIOT_EVENT_TYPE_STOPPED ||
+                        event->type == CIOT_EVENT_TYPE_ERROR;
+    if(event->type == CIOT_EVENT_TYPE_STARTED)
     {
-        if(event->type == CIOT_EVENT_TYPE_STARTED)
+        event_state = CIOT_IFACE_STATE_STARTED;
+    }
+    if(changes_state)
+    {
+        sender->state = event_state;
+        const size_t capacity = sizeof(self->status.ifaces) / sizeof(self->status.ifaces[0]);
+        if(sender->info.id < capacity)
         {
-            self->status.ifaces[sender->info.id].state = CIOT_IFACE_STATE_STARTED;
-            self->ifaces.list[sender->info.id]->state = CIOT_IFACE_STATE_STARTED;
-        }
-        if(event->type == CIOT_EVENT_TYPE_STOPPED)
-        {
-            self->status.ifaces[sender->info.id].state = CIOT_IFACE_STATE_STOPPED;
-            self->ifaces.list[sender->info.id]->state = CIOT_IFACE_STATE_STOPPED;
-        }
-        if(event->type == CIOT_EVENT_TYPE_ERROR)
-        {
-            self->status.ifaces[sender->info.id].state = CIOT_IFACE_STATE_STOPPED;
-            self->ifaces.list[sender->info.id]->state = CIOT_IFACE_STATE_STOPPED;
+            self->status.ifaces[sender->info.id].state = sender->state;
         }
     }
 
@@ -641,10 +646,20 @@ static ciot_err_t ciot_iface_event_handler(ciot_iface_t *sender, ciot_event_t *e
         CIOT_LOGE(TAG, "ciot core is not started. %s(%lu) evt:%s ignored", ciot_iface_to_str(sender), (long unsigned int)sender->info.id, ciot_event_to_str(event));
         return ciot_reject_busy(self, sender, event);
     }
-    
+
+    // While starting, receiver.event belongs to the iface being started: the starter waits there
+    // for its ack. An iface that already started can still send events on its own (e.g. the nRF
+    // USB during the enumeration with the host); written here, they replaced the ack, and the
+    // start waited CIOT_CONFIG_START_TIMEOUT_SECS for it. The starter never delivered them anyway.
+    if (self->status.state == CIOT_STATE_STARTING && sender->info.id != self->starter.iface_id)
+    {
+        CIOT_LOGD(TAG, "Starting: %s(%lu) evt:%s ignored", ciot_iface_to_str(sender), (long unsigned int)sender->info.id, ciot_event_to_str(event));
+        return CIOT_ERR_OK;
+    }
+
     receiver->event = *event;
     receiver->sender = sender;
-    
+
     if (event->type == CIOT_EVENT_TYPE_MSG)
     {
         CIOT_ERR_RETURN(ciot_bytes_received(sender, event->raw.bytes, event->raw.size, &receiver->event));
@@ -863,9 +878,18 @@ ciot_err_t ciot_set_busy_handler(ciot_t self, ciot_iface_event_handler_fn busy_h
 
 ciot_iface_state_t ciot_iface_get_state(ciot_t self, uint16_t iface_id)
 {
+    const size_t capacity = self == NULL
+        ? 0
+        : sizeof(self->status.ifaces) / sizeof(self->status.ifaces[0]);
     if(self == NULL || iface_id >= self->ifaces.count)
     {
         return CIOT_IFACE_STATE_STOPPED;
     }
-    return self->status.ifaces[iface_id].state;
+    if(iface_id < capacity)
+    {
+        return self->status.ifaces[iface_id].state;
+    }
+    return self->ifaces.list[iface_id] != NULL
+        ? self->ifaces.list[iface_id]->state
+        : CIOT_IFACE_STATE_STOPPED;
 }

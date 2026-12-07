@@ -11,7 +11,11 @@
 
 #include "ciot_config.h"
 
-#if CIOT_CONFIG_FEATURE_ETH == 1 && defined(CIOT_PLATFORM_ESP32)
+#if defined(ESP_PLATFORM)
+#include "sdkconfig.h"
+#endif
+
+#if CIOT_CONFIG_FEATURE_ETH == 1 && defined(CIOT_PLATFORM_ESP32) && defined(CONFIG_IDF_TARGET_ESP32)
 
 #include <stdlib.h>
 #include "ciot_eth.h"

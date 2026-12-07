@@ -52,6 +52,9 @@ ciot_http_server_t ciot_http_server_new(void *handle)
     ciot_http_server_t self = calloc(1, sizeof(struct ciot_http_server));
     self->event_group = xEventGroupCreate();
     ciot_http_server_init(self);
+    // Requests are delivered from the httpd task: they must not share the event buffer
+    // with the ifaces of other tasks.
+    ciot_iface_alloc_event_buf(&self->base.iface);
     return self;
 }
 

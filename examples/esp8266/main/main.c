@@ -152,7 +152,8 @@
      self.ifaces.cfgs[DEVICE_IFACE_ID_GPIO] = &gpio_cfg;
  
      ciot_cfg_t ciot_cfg = {
-         .ifaces = {
+        .storage = self.ifaces.storage,
+        .ifaces = {
              .list = self.ifaces.list,
              .cfgs = self.ifaces.cfgs,
              .count = DEVICE_IFACE_ID_COUNT,
@@ -178,4 +179,3 @@
  
      return 0;
  }
- 
