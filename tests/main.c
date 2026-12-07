@@ -19,6 +19,17 @@ void test_ciot_starter();
 void test_ciot_crypt();
 void test_ciot_dfu_nrf();
 
+// HTTP client integration tests
+void test_ciot_http_client_post_with_headers(void);
+void test_ciot_http_client_non_2xx_and_reuse(void);
+void test_ciot_http_client_truncation_and_reuse(void);
+void test_ciot_http_client_timeout_and_limits(void);
+void test_ciot_http_client_rejects_crlf_injection(void);
+void test_ciot_http_client_chunked_response(void);
+void test_ciot_http_client_chunked_overflow(void);
+void test_ciot_http_client_status_metadata_reset(void);
+void test_ciot_http_client_core_sync_commands_reply(void);
+
 // Queue regression tests
 void test_ciot_queue_starting_discards_unexpected_event_and_continues(void);
 void test_ciot_queue_custom_msg_handler_error_does_not_leave_dead_item(void);
@@ -100,6 +111,17 @@ int main(void)
     test_ciot_starter();
     test_ciot_crypt();
     test_ciot_dfu_nrf();
+
+    // HTTP client integration tests
+    RUN_TEST(test_ciot_http_client_post_with_headers);
+    RUN_TEST(test_ciot_http_client_non_2xx_and_reuse);
+    RUN_TEST(test_ciot_http_client_truncation_and_reuse);
+    RUN_TEST(test_ciot_http_client_timeout_and_limits);
+    RUN_TEST(test_ciot_http_client_rejects_crlf_injection);
+    RUN_TEST(test_ciot_http_client_chunked_response);
+    RUN_TEST(test_ciot_http_client_chunked_overflow);
+    RUN_TEST(test_ciot_http_client_status_metadata_reset);
+    RUN_TEST(test_ciot_http_client_core_sync_commands_reply);
 
     // Queue regression tests
     RUN_TEST(test_ciot_queue_starting_discards_unexpected_event_and_continues);

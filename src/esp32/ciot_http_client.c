@@ -1,0 +1,331 @@
+#include "ciot_config.h"
+
+#if CIOT_CONFIG_FEATURE_HTTP_CLIENT == 1 && defined(CIOT_PLATFORM_ESP32)
+
+#include "ciot_http_client.h"
+#include "common/ciot_http_client_base.h"
+
+#include <stdlib.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "esp_http_client.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+#ifndef CIOT_CONFIG_HTTP_CLIENT_TASK_STACK_SIZE
+#define CIOT_CONFIG_HTTP_CLIENT_TASK_STACK_SIZE 8192
+#endif
+
+#ifndef CIOT_CONFIG_HTTP_CLIENT_TASK_PRIORITY
+#define CIOT_CONFIG_HTTP_CLIENT_TASK_PRIORITY 5
+#endif
+
+/*
+ * Threading: the API runs on the caller's task and the request runs on a worker task.
+ * lock guards worker_busy, worker_generation and cancel_requested. The esp_http_client handle
+ * is owned by the worker alone and never leaves it: esp_http_client_cancel_request() closes and
+ * reconnects the transport, so it is not safe from another task while perform() runs. stop()
+ * only flags the cancellation; the worker checks it before any transport work and drops the
+ * result. Until the worker exits, request_busy() keeps new requests out of the shared buffers.
+ */
+struct ciot_http_client
+{
+    ciot_http_client_base_t base;
+    portMUX_TYPE lock;
+    uint32_t worker_generation;
+    bool worker_busy;
+    bool cancel_requested;
+};
+
+static void ciot_httpc_task(void *args);
+static esp_err_t ciot_httpc_event_handler(esp_http_client_event_t *event);
+static esp_http_client_method_t ciot_httpc_method(ciot_http_client_method_t method);
+static ciot_err_t ciot_httpc_error_from_esp(esp_err_t error);
+static void ciot_httpc_worker_finish(ciot_http_client_t self, esp_http_client_handle_t handle,
+                                     uint32_t generation, uint16_t status, ciot_err_t error,
+                                     bool truncated, bool complete);
+static bool ciot_httpc_worker_cancelled(ciot_http_client_t self, uint32_t generation);
+
+ciot_http_client_t ciot_http_client_new(void *handle)
+{
+    (void)handle;
+    ciot_http_client_t self = calloc(1, sizeof(struct ciot_http_client));
+    if (self == NULL)
+    {
+        return NULL;
+    }
+    ciot_http_client_init(self);
+    portMUX_INITIALIZE(&self->lock);
+    if (ciot_iface_alloc_event_buf(&self->base.iface) != CIOT_ERR_OK)
+    {
+        free(self);
+        return NULL;
+    }
+    return self;
+}
+
+ciot_err_t ciot_http_client_start(ciot_http_client_t self, ciot_http_client_cfg_t *cfg)
+{
+    return ciot_http_client_base_start((ciot_http_client_base_t *)self, cfg);
+}
+
+ciot_err_t ciot_http_client_stop(ciot_http_client_t self)
+{
+    CIOT_ERR_NULL_CHECK(self);
+    taskENTER_CRITICAL(&self->lock);
+    if (self->worker_busy)
+    {
+        self->cancel_requested = true;
+    }
+    taskEXIT_CRITICAL(&self->lock);
+    ciot_http_client_base_cancel(&self->base);
+    self->base.started = false;
+    return CIOT_ERR_OK;
+}
+
+ciot_err_t ciot_http_client_request_start(ciot_http_client_t self)
+{
+    CIOT_ERR_NULL_CHECK(self);
+    if (ciot_httpc_method(self->base.request.method) == HTTP_METHOD_MAX)
+    {
+        return CIOT_ERR_NOT_SUPPORTED;
+    }
+
+    taskENTER_CRITICAL(&self->lock);
+    if (self->worker_busy)
+    {
+        taskEXIT_CRITICAL(&self->lock);
+        return CIOT_ERR_BUSY;
+    }
+    self->worker_busy = true;
+    self->cancel_requested = false;
+    self->worker_generation = self->base.generation;
+    taskEXIT_CRITICAL(&self->lock);
+
+    BaseType_t result = xTaskCreate(ciot_httpc_task, "ciot_http",
+                                    CIOT_CONFIG_HTTP_CLIENT_TASK_STACK_SIZE,
+                                    self, CIOT_CONFIG_HTTP_CLIENT_TASK_PRIORITY, NULL);
+    if (result != pdPASS)
+    {
+        taskENTER_CRITICAL(&self->lock);
+        self->worker_busy = false;
+        taskEXIT_CRITICAL(&self->lock);
+        return CIOT_ERR_NO_MEMORY;
+    }
+    return CIOT_ERR_OK;
+}
+
+bool ciot_http_client_request_busy(ciot_http_client_t self)
+{
+    taskENTER_CRITICAL(&self->lock);
+    bool busy = self->worker_busy;
+    taskEXIT_CRITICAL(&self->lock);
+    return busy;
+}
+
+static bool ciot_httpc_worker_cancelled(ciot_http_client_t self, uint32_t generation)
+{
+    taskENTER_CRITICAL(&self->lock);
+    bool cancelled = self->cancel_requested;
+    taskEXIT_CRITICAL(&self->lock);
+    return cancelled || !ciot_http_client_base_is_current(&self->base, generation);
+}
+
+static void ciot_httpc_task(void *args)
+{
+    ciot_http_client_t self = args;
+    taskENTER_CRITICAL(&self->lock);
+    const uint32_t generation = self->worker_generation;
+    taskEXIT_CRITICAL(&self->lock);
+    esp_http_client_handle_t handle = NULL;
+    if (ciot_httpc_worker_cancelled(self, generation))
+    {
+        ciot_httpc_worker_finish(self, handle, generation, 0, CIOT_ERR_OK, false, false);
+        goto exit;
+    }
+
+    esp_http_client_config_t config = {
+        .url = self->base.request.url,
+        .method = ciot_httpc_method(self->base.request.method),
+        .event_handler = ciot_httpc_event_handler,
+        .user_data = self,
+        .timeout_ms = (int)self->base.request.timeout_ms,
+    };
+
+    handle = esp_http_client_init(&config);
+    if (handle == NULL)
+    {
+        ciot_httpc_worker_finish(self, handle, generation, 0, CIOT_ERR_NO_MEMORY, false, false);
+        goto exit;
+    }
+
+    for (size_t i = 0; i < self->base.request.header_count; i++)
+    {
+        if (esp_http_client_set_header(handle,
+                                       self->base.request.headers[i].name,
+                                       self->base.request.headers[i].value) != ESP_OK)
+        {
+            ciot_httpc_worker_finish(self, handle, generation, 0, CIOT_ERR_INVALID_HEADER, false, false);
+            goto exit;
+        }
+    }
+
+    if (self->base.request.content_type[0] != '\0' &&
+        !ciot_http_client_base_has_header(&self->base, "Content-Type"))
+    {
+        if (esp_http_client_set_header(handle, "Content-Type", self->base.request.content_type) != ESP_OK)
+        {
+            ciot_httpc_worker_finish(self, handle, generation, 0, CIOT_ERR_INVALID_HEADER, false, false);
+            goto exit;
+        }
+    }
+    else if (self->base.request.body_size > 0 &&
+             !ciot_http_client_base_has_header(&self->base, "Content-Type"))
+    {
+        if (esp_http_client_set_header(handle, "Content-Type", "application/octet-stream") != ESP_OK)
+        {
+            ciot_httpc_worker_finish(self, handle, generation, 0, CIOT_ERR_INVALID_HEADER, false, false);
+            goto exit;
+        }
+    }
+
+    if (!ciot_http_client_base_has_header(&self->base, "Content-Length"))
+    {
+        char content_length[24];
+        snprintf(content_length, sizeof(content_length), "%lu", (unsigned long)self->base.request.body_size);
+        if (esp_http_client_set_header(handle, "Content-Length", content_length) != ESP_OK)
+        {
+            ciot_httpc_worker_finish(self, handle, generation, 0, CIOT_ERR_INVALID_HEADER, false, false);
+            goto exit;
+        }
+    }
+    if (self->base.request.body_size > 0)
+    {
+        esp_err_t post_err = esp_http_client_set_post_field(handle,
+                                                            (const char *)self->base.request.body,
+                                                            (int)self->base.request.body_size);
+        if (post_err != ESP_OK)
+        {
+            ciot_httpc_worker_finish(self, handle, generation, 0, CIOT_ERR_FAIL, false, false);
+            goto exit;
+        }
+    }
+
+    // Last check before the transport is touched: a request stopped until here is never sent.
+    if (ciot_httpc_worker_cancelled(self, generation))
+    {
+        ciot_httpc_worker_finish(self, handle, generation, 0, CIOT_ERR_OK, false, false);
+        goto exit;
+    }
+
+    esp_err_t result = esp_http_client_perform(handle);
+    int status = esp_http_client_get_status_code(handle);
+    int64_t expected = esp_http_client_get_content_length(handle);
+    if (expected >= 0 && expected <= UINT32_MAX)
+    {
+        self->base.response.expected_size = (size_t)expected;
+    }
+    bool truncated = self->base.response.truncated;
+    bool complete = result == ESP_OK && !truncated;
+    ciot_err_t error = complete ? CIOT_ERR_OK : ciot_httpc_error_from_esp(result);
+    if (truncated)
+    {
+        error = CIOT_ERR_OVERFLOW;
+    }
+    ciot_httpc_worker_finish(self, handle, generation, (uint16_t)status, error, truncated, complete);
+ exit:
+    vTaskDelete(NULL);
+}
+
+static void ciot_httpc_worker_finish(ciot_http_client_t self, esp_http_client_handle_t handle,
+                                     uint32_t generation, uint16_t status, ciot_err_t error,
+                                     bool truncated, bool complete)
+{
+    if (handle != NULL)
+    {
+        esp_http_client_cleanup(handle);
+    }
+    // Released before the terminal event, so its handler can start the next request. A cancelled
+    // worker publishes nothing.
+    bool publish = !ciot_httpc_worker_cancelled(self, generation);
+    taskENTER_CRITICAL(&self->lock);
+    self->worker_busy = false;
+    self->cancel_requested = false;
+    taskEXIT_CRITICAL(&self->lock);
+    if (publish)
+    {
+        ciot_http_client_base_finish(&self->base, status, error, truncated, complete);
+    }
+}
+
+static esp_err_t ciot_httpc_event_handler(esp_http_client_event_t *event)
+{
+    ciot_http_client_t self = (ciot_http_client_t)event->user_data;
+    if (self == NULL)
+    {
+        return ESP_OK;
+    }
+    taskENTER_CRITICAL(&self->lock);
+    uint32_t generation = self->worker_generation;
+    taskEXIT_CRITICAL(&self->lock);
+    if (ciot_httpc_worker_cancelled(self, generation))
+    {
+        return ESP_OK;
+    }
+
+    switch (event->event_id)
+    {
+    case HTTP_EVENT_ON_CONNECTED:
+        self->base.status.state = CIOT_HTTP_CLIENT_STATE_CONNECTED;
+        break;
+    case HTTP_EVENT_ON_DATA:
+        if (event->data != NULL && event->data_len > 0)
+        {
+            ciot_http_client_base_append_response(&self->base,
+                                                  (const uint8_t *)event->data,
+                                                  (size_t)event->data_len);
+        }
+        break;
+    case HTTP_EVENT_ERROR:
+        self->base.status.state = CIOT_HTTP_CLIENT_STATE_ERROR;
+        break;
+    default:
+        break;
+    }
+    return ESP_OK;
+}
+
+static esp_http_client_method_t ciot_httpc_method(ciot_http_client_method_t method)
+{
+    switch (method)
+    {
+    case CIOT_HTTP_METHOD_GET: return HTTP_METHOD_GET;
+    case CIOT_HTTP_METHOD_POST: return HTTP_METHOD_POST;
+    case CIOT_HTTP_METHOD_PUT: return HTTP_METHOD_PUT;
+    case CIOT_HTTP_METHOD_PATCH: return HTTP_METHOD_PATCH;
+    case CIOT_HTTP_METHOD_DELETE: return HTTP_METHOD_DELETE;
+    default: return HTTP_METHOD_MAX;
+    }
+}
+
+static ciot_err_t ciot_httpc_error_from_esp(esp_err_t error)
+{
+    if (error == ESP_ERR_TIMEOUT || error == ESP_ERR_HTTP_READ_TIMEOUT ||
+        error == ESP_ERR_HTTP_CONNECTING || error == ESP_ERR_HTTP_EAGAIN)
+    {
+        return CIOT_ERR_TIMEOUT;
+    }
+    if (error == ESP_ERR_HTTP_INCOMPLETE_DATA)
+    {
+        return CIOT_ERR_INVALID_RESPONSE;
+    }
+    if (error == ESP_ERR_HTTP_CONNECT || error == ESP_ERR_HTTP_CONNECTION_CLOSED ||
+        error == ESP_ERR_HTTP_INVALID_TRANSPORT)
+    {
+        return CIOT_ERR_CONNECTION;
+    }
+    return CIOT_ERR_TRANSPORT;
+}
+
+#endif // CIOT_CONFIG_FEATURE_HTTP_CLIENT && CIOT_PLATFORM_ESP32

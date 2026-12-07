@@ -14,6 +14,7 @@
 #if CIOT_CONFIG_FEATURE_HTTP_CLIENT == 1 && defined(CIOT_PLATFORM_DEFAULT)
  
 #include "ciot_http_client.h"
+#include "common/ciot_http_client_base.h"
 
 struct ciot_http_client
 {
@@ -39,12 +40,20 @@ ciot_err_t ciot_http_client_start(ciot_http_client_t self, ciot_http_client_cfg_
 ciot_err_t ciot_http_client_stop(ciot_http_client_t self)
 {
     CIOT_ERR_NULL_CHECK(self);
+    ciot_http_client_base_cancel((ciot_http_client_base_t *)self);
+    return CIOT_ERR_OK;
+}
+
+ciot_err_t ciot_http_client_request_start(ciot_http_client_t self)
+{
+    (void)self;
     return CIOT_ERR_NOT_IMPLEMENTED;
 }
 
-ciot_err_t ciot_http_client_send_bytes(ciot_http_client_t self, uint8_t *data, int size)
+bool ciot_http_client_request_busy(ciot_http_client_t self)
 {
-    return CIOT_ERR_NOT_IMPLEMENTED;
+    (void)self;
+    return false;
 }
 
 #endif // CIOT_CONFIG_FEATURE_HTTP_CLIENT == 1
