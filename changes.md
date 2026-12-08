@@ -2,6 +2,11 @@
 
 ### Changes
 
+**MQTT client (ESP32): a hung connection no longer blocks a publish for 10 s (#128):**
+
+* The ESP-IDF client now sets `.network.timeout_ms`, from the new `CIOT_CONFIG_MQTT_CLIENT_NETWORK_TIMEOUT_MS` (default 2000 ms). Before, the ESP-IDF default of 10 s applied. A QoS 0 publish writes in the caller's task, so when the broker stops acking without a reset (link loss, blackhole, broker host gone) the send buffer fills and the next publish waited up to 10 s, longer than a 5 s task watchdog. Now the write gives up, esp-mqtt aborts the connection (`MQTT_EVENT_DISCONNECTED`, then reconnect) and later publishes fail fast with `CIOT_ERR_INVALID_STATE` until it reconnects. A publish blocks for at most about twice the timeout: waiting for the MQTT task, then its own write (`include/ciot_mqtt_client.h`, `src/esp32/ciot_mqtt_client.c`).
+* The same timeout bounds the connect and the TLS handshake. Raise it for a slow TLS broker.
+
 **HTTP client: same `error`/`http_status` on Mongoose and ESP-IDF (#126):**
 
 * `http_status` is 0 whenever no status line was received. ESP-IDF reported 65535 after a timeout or a dropped connection, because `esp_http_client` sets the status to -1 before reading the headers (`src/esp32/ciot_http_client.c`).
