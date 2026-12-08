@@ -172,6 +172,9 @@ static void ciot_httpc_task(void *args)
         .event_handler = ciot_httpc_event_handler,
         .user_data = self,
         .timeout_ms = (int)self->base.request.timeout_ms,
+        // A 3xx is the response (DONE with its status), as on Mongoose: no request is sent to
+        // another host behind the application's back.
+        .disable_auto_redirect = true,
     };
 
     handle = esp_http_client_init(&config);
@@ -259,7 +262,8 @@ static void ciot_httpc_task(void *args)
     ciot_err_t error = ciot_httpc_result_error(result, http_status, truncated, complete);
     if (error == CIOT_ERR_CONNECTION || error == CIOT_ERR_TIMEOUT)
     {
-        // No response on this connection. A status kept from a previous redirect hop is not it.
+        // No response on this connection. A status kept from an earlier hop (an authentication
+        // retry after a 401) is not it.
         http_status = 0;
     }
     ciot_httpc_worker_finish(self, handle, generation, http_status, error, truncated, complete);
@@ -317,7 +321,7 @@ static esp_err_t ciot_httpc_event_handler(esp_http_client_event_t *event)
         }
         break;
     case HTTP_EVENT_HEADERS_SENT:
-        // A new hop (e.g. after a redirect): its response framing starts over.
+        // A new hop (an authentication retry after a 401): its response framing starts over.
         self->resp_has_length = false;
         self->resp_has_encoding = false;
         self->resp_closed_by_fin = false;
@@ -359,11 +363,6 @@ static esp_http_client_method_t ciot_httpc_method(ciot_http_client_method_t meth
 }
 
 /**
- * Error of a finished perform(), per the contract in docs/http-client.md: a failure after the
- * status line is an incomplete body (INVALID_RESPONSE, status kept); before it, a connection
- * failure or a timeout.
- */
-/**
  * True when perform() failed only because a body without Content-Length nor Transfer-Encoding
  * ended with a clean close. HTTP/1.1 ends such a body on close, but esp_http_client reads it as
  * chunked and reports the FIN as ESP_ERR_HTTP_INCOMPLETE_DATA; the body was already delivered.
@@ -375,6 +374,11 @@ static bool ciot_httpc_close_delimited_end(ciot_http_client_t self, esp_err_t re
            !self->resp_has_encoding && self->resp_closed_by_fin;
 }
 
+/**
+ * Error of a finished perform(), per the contract in docs/http-client.md: a failure after the
+ * status line is an incomplete body (INVALID_RESPONSE, status kept); before it, a connection
+ * failure or a timeout.
+ */
 static ciot_err_t ciot_httpc_result_error(esp_err_t result, uint16_t http_status, bool truncated,
                                           bool complete)
 {

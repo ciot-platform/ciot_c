@@ -80,10 +80,11 @@ Both backends (Mongoose and ESP-IDF) report the same `error` and `http_status` i
 | Connected, no status line before `timeout` | `CIOT_ERR_TIMEOUT` | 0 |
 | Connection closed (FIN or RST) before the status line | `CIOT_ERR_CONNECTION` | 0 |
 | Status line received, body incomplete: the server closed or stalled until `timeout` | `CIOT_ERR_INVALID_RESPONSE` | received status |
-| Full response with any status, including 3xx/4xx/5xx (`DONE` event) | `CIOT_ERR_OK` | received status |
+| Full response with any status, including 3xx/4xx/5xx (`DONE` event). Redirects are not followed. ESP-IDF exception: a 401, see below | `CIOT_ERR_OK` | received status |
 | Body larger than the response buffer | `CIOT_ERR_OVERFLOW` | received status |
 
 - `http_status` is 0 whenever no status line was received. There is no separate code for DNS failures.
+- On ESP-IDF, a 401 is reported as `CIOT_ERR_TRANSPORT` with `http_status` 401, not `DONE`: `esp_http_client` handles the 401 itself (it tries Basic/Digest authentication, and rejects other schemes such as `Bearer` or a missing `WWW-Authenticate`), and stops before the body. Mongoose reports `DONE` with 401.
 - A body without `Content-Length` nor `Transfer-Encoding` ends when the server closes the connection (FIN), and is a full response (`DONE`). If it stalls until `timeout`, it is `CIOT_ERR_INVALID_RESPONSE`. If the server resets the connection (RST) instead of closing it, ESP-IDF reports `CIOT_ERR_INVALID_RESPONSE`; Mongoose cannot tell a reset from a close there and reports `DONE`. On ESP-IDF, `esp_http_client` reports such a body as incomplete; the client recognizes the clean close through `esp_tls_errors.h`, and without that header visible to the component it keeps reporting `CIOT_ERR_INVALID_RESPONSE`.
 - Mongoose counts `timeout` from the start of the request (DNS and connect included): a deadline before the connection completes is `CIOT_ERR_CONNECTION`. On ESP-IDF, `timeout` bounds the TCP connect and each read; the DNS lookup is not bounded by it (lwIP `getaddrinfo`).
 
