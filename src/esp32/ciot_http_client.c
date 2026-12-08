@@ -8,10 +8,23 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 #include "esp_http_client.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+
+// Tells a clean close (FIN) from a reset or a stall at the end of a close-delimited body. Without
+// this header (esp-tls not visible to the component), such a body is reported as incomplete.
+#if defined(__has_include)
+#if __has_include("esp_tls_errors.h")
+#include "esp_tls_errors.h"
+#define CIOT_HTTPC_DETECT_FIN 1
+#endif
+#endif
+#ifndef CIOT_HTTPC_DETECT_FIN
+#define CIOT_HTTPC_DETECT_FIN 0
+#endif
 
 #ifndef CIOT_CONFIG_HTTP_CLIENT_TASK_STACK_SIZE
 #define CIOT_CONFIG_HTTP_CLIENT_TASK_STACK_SIZE 8192
@@ -36,6 +49,11 @@ struct ciot_http_client
     uint32_t worker_generation;
     bool worker_busy;
     bool cancel_requested;
+    // Response framing of the current hop, written and read by the worker only (the event
+    // handler runs inside perform()).
+    bool resp_has_length;
+    bool resp_has_encoding;
+    bool resp_closed_by_fin;
 };
 
 static void ciot_httpc_task(void *args);
@@ -44,6 +62,7 @@ static esp_http_client_method_t ciot_httpc_method(ciot_http_client_method_t meth
 static ciot_err_t ciot_httpc_error_from_esp(esp_err_t error);
 static ciot_err_t ciot_httpc_result_error(esp_err_t result, uint16_t http_status, bool truncated,
                                           bool complete);
+static bool ciot_httpc_close_delimited_end(ciot_http_client_t self, esp_err_t result, uint16_t http_status);
 static void ciot_httpc_worker_finish(ciot_http_client_t self, esp_http_client_handle_t handle,
                                      uint32_t generation, uint16_t status, ciot_err_t error,
                                      bool truncated, bool complete);
@@ -221,6 +240,9 @@ static void ciot_httpc_task(void *args)
         goto exit;
     }
 
+    self->resp_has_length = false;
+    self->resp_has_encoding = false;
+    self->resp_closed_by_fin = false;
     esp_err_t result = esp_http_client_perform(handle);
     // esp_http_client sets the status to -1 before it reads the headers: below 100 means no
     // status line was received.
@@ -232,7 +254,8 @@ static void ciot_httpc_task(void *args)
         self->base.response.expected_size = (size_t)expected;
     }
     bool truncated = self->base.response.truncated;
-    bool complete = result == ESP_OK && !truncated;
+    bool complete = !truncated &&
+                    (result == ESP_OK || ciot_httpc_close_delimited_end(self, result, http_status));
     ciot_err_t error = ciot_httpc_result_error(result, http_status, truncated, complete);
     if (error == CIOT_ERR_CONNECTION || error == CIOT_ERR_TIMEOUT)
     {
@@ -293,8 +316,28 @@ static esp_err_t ciot_httpc_event_handler(esp_http_client_event_t *event)
                                                   (size_t)event->data_len);
         }
         break;
+    case HTTP_EVENT_HEADERS_SENT:
+        // A new hop (e.g. after a redirect): its response framing starts over.
+        self->resp_has_length = false;
+        self->resp_has_encoding = false;
+        self->resp_closed_by_fin = false;
+        break;
+    case HTTP_EVENT_ON_HEADER:
+        if (event->header_key != NULL)
+        {
+            self->resp_has_length |= strcasecmp(event->header_key, "Content-Length") == 0;
+            self->resp_has_encoding |= strcasecmp(event->header_key, "Transfer-Encoding") == 0;
+        }
+        break;
     case HTTP_EVENT_ERROR:
         self->base.status.state = CIOT_HTTP_CLIENT_STATE_ERROR;
+#if CIOT_HTTPC_DETECT_FIN
+        if (event->data != NULL)
+        {
+            const esp_tls_last_error_t *tls_error = (const esp_tls_last_error_t *)event->data;
+            self->resp_closed_by_fin = tls_error->last_error == ESP_ERR_ESP_TLS_TCP_CLOSED_FIN;
+        }
+#endif
         break;
     default:
         break;
@@ -320,6 +363,18 @@ static esp_http_client_method_t ciot_httpc_method(ciot_http_client_method_t meth
  * status line is an incomplete body (INVALID_RESPONSE, status kept); before it, a connection
  * failure or a timeout.
  */
+/**
+ * True when perform() failed only because a body without Content-Length nor Transfer-Encoding
+ * ended with a clean close. HTTP/1.1 ends such a body on close, but esp_http_client reads it as
+ * chunked and reports the FIN as ESP_ERR_HTTP_INCOMPLETE_DATA; the body was already delivered.
+ * A reset or a stall there is still an incomplete body.
+ */
+static bool ciot_httpc_close_delimited_end(ciot_http_client_t self, esp_err_t result, uint16_t http_status)
+{
+    return result == ESP_ERR_HTTP_INCOMPLETE_DATA && http_status != 0 && !self->resp_has_length &&
+           !self->resp_has_encoding && self->resp_closed_by_fin;
+}
+
 static ciot_err_t ciot_httpc_result_error(esp_err_t result, uint16_t http_status, bool truncated,
                                           bool complete)
 {

@@ -84,7 +84,7 @@ Both backends (Mongoose and ESP-IDF) report the same `error` and `http_status` i
 | Body larger than the response buffer | `CIOT_ERR_OVERFLOW` | received status |
 
 - `http_status` is 0 whenever no status line was received. There is no separate code for DNS failures.
-- A body without `Content-Length` nor chunked encoding ends when the server closes, and is a full response (`DONE`).
+- A body without `Content-Length` nor `Transfer-Encoding` ends when the server closes the connection (FIN), and is a full response (`DONE`). If it stalls until `timeout`, it is `CIOT_ERR_INVALID_RESPONSE`. If the server resets the connection (RST) instead of closing it, ESP-IDF reports `CIOT_ERR_INVALID_RESPONSE`; Mongoose cannot tell a reset from a close there and reports `DONE`. On ESP-IDF, `esp_http_client` reports such a body as incomplete; the client recognizes the clean close through `esp_tls_errors.h`, and without that header visible to the component it keeps reporting `CIOT_ERR_INVALID_RESPONSE`.
 - Mongoose counts `timeout` from the start of the request (DNS and connect included): a deadline before the connection completes is `CIOT_ERR_CONNECTION`. On ESP-IDF, `timeout` bounds the TCP connect and each read; the DNS lookup is not bounded by it (lwIP `getaddrinfo`).
 
 Through CIoT Core, `SET_HEADER` and a `STOP` with no active request are answered at once, since they emit no event; a `STOP` of an active request is answered by its `STOPPED` event, and `SEND` by its terminal event.
