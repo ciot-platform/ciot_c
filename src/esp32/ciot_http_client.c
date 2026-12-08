@@ -42,6 +42,8 @@ static void ciot_httpc_task(void *args);
 static esp_err_t ciot_httpc_event_handler(esp_http_client_event_t *event);
 static esp_http_client_method_t ciot_httpc_method(ciot_http_client_method_t method);
 static ciot_err_t ciot_httpc_error_from_esp(esp_err_t error);
+static ciot_err_t ciot_httpc_result_error(esp_err_t result, uint16_t http_status, bool truncated,
+                                          bool complete);
 static void ciot_httpc_worker_finish(ciot_http_client_t self, esp_http_client_handle_t handle,
                                      uint32_t generation, uint16_t status, ciot_err_t error,
                                      bool truncated, bool complete);
@@ -220,7 +222,10 @@ static void ciot_httpc_task(void *args)
     }
 
     esp_err_t result = esp_http_client_perform(handle);
+    // esp_http_client sets the status to -1 before it reads the headers: below 100 means no
+    // status line was received.
     int status = esp_http_client_get_status_code(handle);
+    uint16_t http_status = status >= 100 && status <= UINT16_MAX ? (uint16_t)status : 0;
     int64_t expected = esp_http_client_get_content_length(handle);
     if (expected >= 0 && expected <= UINT32_MAX)
     {
@@ -228,12 +233,13 @@ static void ciot_httpc_task(void *args)
     }
     bool truncated = self->base.response.truncated;
     bool complete = result == ESP_OK && !truncated;
-    ciot_err_t error = complete ? CIOT_ERR_OK : ciot_httpc_error_from_esp(result);
-    if (truncated)
+    ciot_err_t error = ciot_httpc_result_error(result, http_status, truncated, complete);
+    if (error == CIOT_ERR_CONNECTION || error == CIOT_ERR_TIMEOUT)
     {
-        error = CIOT_ERR_OVERFLOW;
+        // No response on this connection. A status kept from a previous redirect hop is not it.
+        http_status = 0;
     }
-    ciot_httpc_worker_finish(self, handle, generation, (uint16_t)status, error, truncated, complete);
+    ciot_httpc_worker_finish(self, handle, generation, http_status, error, truncated, complete);
  exit:
     vTaskDelete(NULL);
 }
@@ -309,10 +315,36 @@ static esp_http_client_method_t ciot_httpc_method(ciot_http_client_method_t meth
     }
 }
 
+/**
+ * Error of a finished perform(), per the contract in docs/http-client.md: a failure after the
+ * status line is an incomplete body (INVALID_RESPONSE, status kept); before it, a connection
+ * failure or a timeout.
+ */
+static ciot_err_t ciot_httpc_result_error(esp_err_t result, uint16_t http_status, bool truncated,
+                                          bool complete)
+{
+    if (truncated)
+    {
+        return CIOT_ERR_OVERFLOW;
+    }
+    if (complete)
+    {
+        return CIOT_ERR_OK;
+    }
+    // Only the body phase of perform() returns these after the headers of this hop were parsed.
+    if (http_status != 0 &&
+        (result == ESP_ERR_HTTP_READ_TIMEOUT || result == ESP_ERR_HTTP_CONNECTION_CLOSED ||
+         result == ESP_ERR_HTTP_INCOMPLETE_DATA))
+    {
+        return CIOT_ERR_INVALID_RESPONSE;
+    }
+    return ciot_httpc_error_from_esp(result);
+}
+
 static ciot_err_t ciot_httpc_error_from_esp(esp_err_t error)
 {
-    if (error == ESP_ERR_TIMEOUT || error == ESP_ERR_HTTP_READ_TIMEOUT ||
-        error == ESP_ERR_HTTP_CONNECTING || error == ESP_ERR_HTTP_EAGAIN)
+    // Connected, no status line before the timeout.
+    if (error == ESP_ERR_TIMEOUT || error == ESP_ERR_HTTP_READ_TIMEOUT || error == ESP_ERR_HTTP_EAGAIN)
     {
         return CIOT_ERR_TIMEOUT;
     }
@@ -320,8 +352,11 @@ static ciot_err_t ciot_httpc_error_from_esp(esp_err_t error)
     {
         return CIOT_ERR_INVALID_RESPONSE;
     }
-    if (error == ESP_ERR_HTTP_CONNECT || error == ESP_ERR_HTTP_CONNECTION_CLOSED ||
-        error == ESP_ERR_HTTP_INVALID_TRANSPORT)
+    // Could not connect (refused, DNS, unreachable, connect timeout), or the connection was
+    // closed or reset before the status line (FETCH_HEADER, WRITE_DATA).
+    if (error == ESP_ERR_HTTP_CONNECT || error == ESP_ERR_HTTP_CONNECTING ||
+        error == ESP_ERR_HTTP_CONNECTION_CLOSED || error == ESP_ERR_HTTP_FETCH_HEADER ||
+        error == ESP_ERR_HTTP_WRITE_DATA || error == ESP_ERR_HTTP_INVALID_TRANSPORT)
     {
         return CIOT_ERR_CONNECTION;
     }

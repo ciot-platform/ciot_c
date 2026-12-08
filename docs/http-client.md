@@ -70,6 +70,23 @@ The URL goes verbatim into the request line and the Content-Type into a header, 
 
 There is one terminal event per accepted request. `HttpClientStatus` metadata (`http_status`, `response_size`, `expected_size`, `truncated`, `complete`) always describes the current response: it is reset when a request is accepted and when `stop()` clears the response. `expected_size` is the advertised `Content-Length`, zero when the response is chunked or close-delimited.
 
+### Errors and status
+
+Both backends (Mongoose and ESP-IDF) report the same `error` and `http_status` in `HttpClientStatus` (and `ciot_http_client_response_t`) for each failure:
+
+| Failure | `error` | `http_status` |
+|---|---|---|
+| Could not connect: refused, DNS failure, host unreachable, connect does not complete before `timeout` | `CIOT_ERR_CONNECTION` | 0 |
+| Connected, no status line before `timeout` | `CIOT_ERR_TIMEOUT` | 0 |
+| Connection closed (FIN or RST) before the status line | `CIOT_ERR_CONNECTION` | 0 |
+| Status line received, body incomplete: the server closed or stalled until `timeout` | `CIOT_ERR_INVALID_RESPONSE` | received status |
+| Full response with any status, including 3xx/4xx/5xx (`DONE` event) | `CIOT_ERR_OK` | received status |
+| Body larger than the response buffer | `CIOT_ERR_OVERFLOW` | received status |
+
+- `http_status` is 0 whenever no status line was received. There is no separate code for DNS failures.
+- A body without `Content-Length` nor chunked encoding ends when the server closes, and is a full response (`DONE`).
+- Mongoose counts `timeout` from the start of the request (DNS and connect included): a deadline before the connection completes is `CIOT_ERR_CONNECTION`. On ESP-IDF, `timeout` bounds the TCP connect and each read; the DNS lookup is not bounded by it (lwIP `getaddrinfo`).
+
 Through CIoT Core, `SET_HEADER` and a `STOP` with no active request are answered at once, since they emit no event; a `STOP` of an active request is answered by its `STOPPED` event, and `SEND` by its terminal event.
 
 `ciot_http_client_get_request_id()` returns the id of the request accepted last. It changes when a request is accepted (also one sent through CIoT Core) and on `stop()`. An application that shares the client with Core keeps the id read right after `ciot_http_client_request()` and polls `ciot_http_client_get_status()` to tell its own completion apart, without depending on Core delivering the terminal event. A core transport response larger than the generic `ciot_event.raw` capacity is rejected instead of being delivered as a partial message; use the native HTTP request API for application bodies larger than a CIoT message.

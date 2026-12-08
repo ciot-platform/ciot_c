@@ -25,7 +25,9 @@ typedef struct ciot_http_mg_context
     uint32_t generation;
     uint64_t deadline_ms;
     bool terminal;
+    bool connected;
     bool headers_received;
+    uint16_t status_code; // Status line received at MG_EV_HTTP_HDRS, 0 until then.
 } ciot_http_mg_context_t;
 
 struct ciot_http_client
@@ -44,6 +46,7 @@ static size_t ciot_httpc_buffered_body(struct mg_connection *c, struct mg_http_m
                                        bool chunked, ciot_http_client_base_t *append_to);
 static void ciot_httpc_terminate(struct mg_connection *c, ciot_http_client_t self);
 static void ciot_httpc_close(ciot_http_client_t self);
+static void ciot_httpc_fail(struct mg_connection *c, ciot_http_client_t self, ciot_err_t error);
 
 ciot_http_client_t ciot_http_client_new(void *handle)
 {
@@ -133,12 +136,15 @@ static void ciot_httpc_event_handler(struct mg_connection *c, int ev, void *ev_d
     case MG_EV_POLL:
         if (mg_millis() > context->deadline_ms)
         {
+            // A deadline before the connection completes (DNS, SYN retries) is a connection
+            // failure; after it, no status line is a timeout.
             ciot_httpc_terminate(c, self);
-            ciot_http_client_base_finish(&self->base, 0, CIOT_ERR_TIMEOUT, false, false);
+            ciot_httpc_fail(c, self, context->connected ? CIOT_ERR_TIMEOUT : CIOT_ERR_CONNECTION);
         }
         break;
 
     case MG_EV_CONNECT:
+        context->connected = true;
         self->base.status.state = CIOT_HTTP_CLIENT_STATE_CONNECTED;
         if (ciot_httpc_send_request(c, self) != CIOT_ERR_OK)
         {
@@ -161,6 +167,7 @@ static void ciot_httpc_event_handler(struct mg_connection *c, int ev, void *ev_d
             self->base.status.expected_size = expected <= UINT32_MAX ? (uint32_t)expected : UINT32_MAX;
         }
         context->headers_received = true;
+        context->status_code = (uint16_t)mg_http_status(message);
         bool chunked = ciot_httpc_is_chunked(message);
         bool overflow = size_err == CIOT_ERR_OK
                             ? expected > sizeof(self->base.response.body)
@@ -200,16 +207,14 @@ static void ciot_httpc_event_handler(struct mg_connection *c, int ev, void *ev_d
 
     case MG_EV_ERROR:
         ciot_httpc_terminate(c, self);
-        ciot_http_client_base_finish(&self->base, 0, CIOT_ERR_CONNECTION, false, false);
+        ciot_httpc_fail(c, self, CIOT_ERR_CONNECTION);
         break;
 
     case MG_EV_CLOSE:
         if (!context->terminal)
         {
             context->terminal = true;
-            ciot_http_client_base_finish(&self->base, 0,
-                                         context->headers_received ? CIOT_ERR_INVALID_RESPONSE : CIOT_ERR_CONNECTION,
-                                         false, false);
+            ciot_httpc_fail(c, self, CIOT_ERR_CONNECTION);
         }
         break;
 
@@ -378,6 +383,23 @@ static void ciot_httpc_terminate(struct mg_connection *c, ciot_http_client_t sel
     {
         self->connection = NULL;
     }
+}
+
+/**
+ * Publishes a failure that ends the request before a full response. Once the status line was
+ * received, any failure is an incomplete body: INVALID_RESPONSE with the received status.
+ * Before it, error is reported with http_status 0.
+ */
+static void ciot_httpc_fail(struct mg_connection *c, ciot_http_client_t self, ciot_err_t error)
+{
+    ciot_http_mg_context_t *context = (ciot_http_mg_context_t *)c->data;
+    if (context->headers_received)
+    {
+        ciot_http_client_base_finish(&self->base, context->status_code, CIOT_ERR_INVALID_RESPONSE,
+                                     false, false);
+        return;
+    }
+    ciot_http_client_base_finish(&self->base, 0, error, false, false);
 }
 
 static void ciot_httpc_close(ciot_http_client_t self)

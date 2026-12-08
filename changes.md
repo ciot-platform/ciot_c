@@ -2,6 +2,13 @@
 
 ### Changes
 
+**HTTP client: same `error`/`http_status` on Mongoose and ESP-IDF (#126):**
+
+* `http_status` is 0 whenever no status line was received. ESP-IDF reported 65535 after a timeout or a dropped connection, because `esp_http_client` sets the status to -1 before reading the headers (`src/esp32/ciot_http_client.c`).
+* A connection closed or reset before the status line is `CIOT_ERR_CONNECTION` on ESP-IDF too (`ESP_ERR_HTTP_FETCH_HEADER` and `ESP_ERR_HTTP_WRITE_DATA` fell through to `CIOT_ERR_TRANSPORT`). A failure after the status line (body closed early or stalled) is `CIOT_ERR_INVALID_RESPONSE` with the received status (`src/esp32/ciot_http_client.c`).
+* Mongoose: a deadline reached before the connection completes (DNS, Windows SYN retries on a refused port) is `CIOT_ERR_CONNECTION` instead of `CIOT_ERR_TIMEOUT`, and a body that stalls or ends early after the headers keeps the received status with `CIOT_ERR_INVALID_RESPONSE` instead of `CIOT_ERR_TIMEOUT`/0 (`src/mg/ciot_http_client.c`).
+* The contract is documented in an "Errors and status" table (`docs/http-client.md`). Tests: refused, DNS failure, FIN and RST before the response, short `Content-Length`, mid-body stall, `503`, close-delimited body, and `http_status` asserts on timeout and truncation (`tests/common/ciot_http_client_test.c`).
+
 **Core: ack events no longer block requests; HTTP servers answer rejected messages (#124):**
 
 * An ack event (`STARTED`, `STOPPED`, `DONE`, `ERROR`) of an iface with no request pending on it waits in its own slot and reaches the application from the next `ciot_task()`. It no longer takes the receiver, so the Core does not go busy for it: a request arriving meanwhile (e.g. from the HTTP server) is taken instead of dropped, and the ack is not dropped while the Core is busy. While the slot is in use, the next ack takes the receiver as before. New option `CIOT_CONFIG_EVENT_SLOT` (one `ciot_event_t` of RAM), on by default and off on nRF (`include/ciot.h`, `src/core/ciot.c`).
