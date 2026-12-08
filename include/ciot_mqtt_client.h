@@ -26,6 +26,12 @@ extern "C" {
  * Bounds every connect, TLS handshake, read and write. A publish blocks the caller
  * for up to about twice this value when the connection hangs (waiting for the
  * MQTT task, then its own write), so keep it well below the caller's task watchdog.
+ *
+ * On ESP-IDF a write that times out inside ciot_mqtt_client_publish() aborts the
+ * connection from the caller's task: the MQTT_EVENT_DISCONNECTED handling and the
+ * CIoT event chain run on that task, not on the MQTT task. Callers need enough stack
+ * for it: on the PD gateway (ESP32-S3) the publishing task peaked at 3.27 KB or more
+ * on this path (about 2.96 KB in normal use), which overflowed a 3584-byte stack.
  */
 #ifndef CIOT_CONFIG_MQTT_CLIENT_NETWORK_TIMEOUT_MS
 #define CIOT_CONFIG_MQTT_CLIENT_NETWORK_TIMEOUT_MS 2000

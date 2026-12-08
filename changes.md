@@ -6,6 +6,7 @@
 
 * The ESP-IDF client now sets `.network.timeout_ms`, from the new `CIOT_CONFIG_MQTT_CLIENT_NETWORK_TIMEOUT_MS` (default 2000 ms). Before, the ESP-IDF default of 10 s applied. A QoS 0 publish writes in the caller's task, so when the broker stops acking without a reset (link loss, blackhole, broker host gone) the send buffer fills and the next publish waited up to 10 s, longer than a 5 s task watchdog. Now the write gives up, esp-mqtt aborts the connection (`MQTT_EVENT_DISCONNECTED`, then reconnect) and later publishes fail fast with `CIOT_ERR_INVALID_STATE` until it reconnects. A publish blocks for at most about twice the timeout: waiting for the MQTT task, then its own write (`include/ciot_mqtt_client.h`, `src/esp32/ciot_mqtt_client.c`).
 * The same timeout bounds the connect and the TLS handshake. Raise it for a slow TLS broker.
+* Stack: on ESP-IDF the write that times out aborts the connection from the caller's task, so the `MQTT_EVENT_DISCONNECTED` handling and the CIoT event chain run on the task that called `ciot_mqtt_client_publish()`, not on the MQTT task. Give that task enough stack: on the PD gateway (ESP32-S3) it peaked at 3.27 KB or more on this path (about 2.96 KB in normal use) and overflowed a 3584-byte main task stack; itc_pd_fw raised it to 6144 bytes (`include/ciot_mqtt_client.h`).
 
 **HTTP client: same `error`/`http_status` on Mongoose and ESP-IDF (#126):**
 
