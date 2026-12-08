@@ -321,10 +321,13 @@ static esp_err_t ciot_httpc_event_handler(esp_http_client_event_t *event)
         }
         break;
     case HTTP_EVENT_HEADERS_SENT:
-        // A new hop (an authentication retry after a 401): its response framing starts over.
+        // A new hop (a Basic/Digest retry after a 401): its response starts over, so the result
+        // holds only the last hop's body, not the 401 bodies read before it.
         self->resp_has_length = false;
         self->resp_has_encoding = false;
         self->resp_closed_by_fin = false;
+        self->base.response.body_size = 0;
+        self->base.response.truncated = false;
         break;
     case HTTP_EVENT_ON_HEADER:
         if (event->header_key != NULL)

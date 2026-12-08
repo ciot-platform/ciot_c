@@ -84,7 +84,10 @@ Both backends (Mongoose and ESP-IDF) report the same `error` and `http_status` i
 | Body larger than the response buffer | `CIOT_ERR_OVERFLOW` | received status |
 
 - `http_status` is 0 whenever no status line was received. There is no separate code for DNS failures.
-- On ESP-IDF, a 401 is reported as `CIOT_ERR_TRANSPORT` with `http_status` 401, not `DONE`: `esp_http_client` handles the 401 itself (it tries Basic/Digest authentication, and rejects other schemes such as `Bearer` or a missing `WWW-Authenticate`), and stops before the body. Mongoose reports `DONE` with 401.
+- On ESP-IDF, `esp_http_client` handles a 401 itself, so it is not `DONE` as on Mongoose (which reports `DONE` with 401):
+  - unsupported scheme (e.g. `Bearer`), no `WWW-Authenticate`, or Basic/Digest disabled in the sdkconfig (`CONFIG_ESP_HTTP_CLIENT_ENABLE_BASIC_AUTH`/`_DIGEST_AUTH`): `CIOT_ERR_TRANSPORT` with `http_status` 401, before the body;
+  - Basic/Digest enabled, without valid credentials (`user:pass@` in the URL): the request is resent with each 401 until the retry limit (10), then `CIOT_ERR_TRANSPORT` with `http_status` 401;
+  - Basic/Digest enabled, with valid credentials: the result of the authenticated retry (e.g. `DONE` with 200). The response body holds only that last request's body, not the 401 bodies before it.
 - A body without `Content-Length` nor `Transfer-Encoding` ends when the server closes the connection (FIN), and is a full response (`DONE`). If it stalls until `timeout`, it is `CIOT_ERR_INVALID_RESPONSE`. If the server resets the connection (RST) instead of closing it, ESP-IDF reports `CIOT_ERR_INVALID_RESPONSE`; Mongoose cannot tell a reset from a close there and reports `DONE`. On ESP-IDF, `esp_http_client` reports such a body as incomplete; the client recognizes the clean close through `esp_tls_errors.h`, and without that header visible to the component it keeps reporting `CIOT_ERR_INVALID_RESPONSE`.
 - Mongoose counts `timeout` from the start of the request (DNS and connect included): a deadline before the connection completes is `CIOT_ERR_CONNECTION`. On ESP-IDF, `timeout` bounds the TCP connect and each read; the DNS lookup is not bounded by it (lwIP `getaddrinfo`).
 
