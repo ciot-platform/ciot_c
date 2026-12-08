@@ -20,6 +20,17 @@ extern "C" {
 #include "ciot_types.h"
 #include "ciot_iface.h"
 
+/**
+ * @brief Network timeout of the ESP-IDF MQTT client, in milliseconds.
+ *
+ * Bounds every connect, TLS handshake, read and write. A publish blocks the caller
+ * for up to about twice this value when the connection hangs (waiting for the
+ * MQTT task, then its own write), so keep it well below the caller's task watchdog.
+ */
+#ifndef CIOT_CONFIG_MQTT_CLIENT_NETWORK_TIMEOUT_MS
+#define CIOT_CONFIG_MQTT_CLIENT_NETWORK_TIMEOUT_MS 2000
+#endif
+
 typedef struct ciot_mqtt_client *ciot_mqtt_client_t;
 
 #define CIOT_MQTT_CLIENT_TOPIC_SIZE sizeof(((ciot_mqtt_client_topics_cfg_t*)0)->pub)

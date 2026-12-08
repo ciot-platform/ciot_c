@@ -62,6 +62,7 @@ ciot_err_t ciot_mqtt_client_start(ciot_mqtt_client_t self, ciot_mqtt_client_cfg_
         .session.last_will.retain = base->cfg.has_last_will ? base->cfg.last_will.retain : false,
         .session.keepalive = base->cfg.has_session ? base->cfg.session.keep_alive : 120,
         .session.disable_clean_session = base->cfg.has_session ? !base->cfg.session.clean_session : false,
+        .network.timeout_ms = CIOT_CONFIG_MQTT_CLIENT_NETWORK_TIMEOUT_MS,
 #ifdef CONFIG_MBEDTLS_CERTIFICATE_BUNDLE
         .broker.verification.crt_bundle_attach = esp_crt_bundle_attach,
 #endif
