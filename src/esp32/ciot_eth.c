@@ -46,6 +46,7 @@ struct ciot_eth
 
 static void ciot_eth_event_handler(void *handler_args, esp_event_base_t event_base, int32_t event_id, void *event_data);
 static esp_err_t ciot_eth_hw_init(ciot_eth_t self);
+static ciot_err_t ciot_eth_apply(ciot_eth_t self, ciot_tcp_cfg_t *cfg);
 
 static const char *TAG = "ciot_eth";
 
@@ -70,6 +71,10 @@ ciot_err_t ciot_eth_start(ciot_eth_t self, ciot_tcp_cfg_t *cfg)
 
     CIOT_ERR_RETURN(ciot_eth_hw_init(self));
 
+    // Copy before applying: cfg may point to the stored cfg itself
+    ciot_tcp_cfg_t prev_cfg = self->base.cfg;
+    bool was_started = self->started;
+
     // The netif is reused: stop the driver, apply the new ip config and start it again
     if(self->started)
     {
@@ -77,11 +82,27 @@ ciot_err_t ciot_eth_start(ciot_eth_t self, ciot_tcp_cfg_t *cfg)
         self->started = false;
     }
 
+    ciot_err_t err = ciot_eth_apply(self, cfg);
+    if(err != CIOT_ERR_OK)
+    {
+        // A rejected config must not leave the driver stopped: go back to the previous one
+        CIOT_LOGE(TAG, "Config rejected (err %d), restoring the previous one", (int)err);
+        CIOT_ERR_PRINT(TAG, ciot_tcp_set_cfg(self->base.tcp, &prev_cfg));
+        if(was_started)
+        {
+            CIOT_ERR_PRINT(TAG, ciot_eth_apply(self, &prev_cfg));
+        }
+    }
+
+    return err;
+}
+
+static ciot_err_t ciot_eth_apply(ciot_eth_t self, ciot_tcp_cfg_t *cfg)
+{
     CIOT_ERR_RETURN(ciot_tcp_set_cfg(self->base.tcp, cfg));
     CIOT_ERR_RETURN(ciot_tcp_start(self->base.tcp));
     CIOT_ERR_RETURN(esp_eth_start(self->eth));
     self->started = true;
-
     return CIOT_ERR_OK;
 }
 
