@@ -2,6 +2,11 @@
 
 ### Changes
 
+**ESP32 static IP: DNS `0.0.0.0` means no DNS, and a rejected Ethernet config no longer leaves the driver stopped (#134):**
+
+* `ciot_tcp_set_ip_cfg` no longer calls `esp_netif_set_dns_info` when the configured DNS is `0.0.0.0`; it applies the IP, gateway and mask and logs `DNS 0.0.0.0: DNS not set` (WARN). ESP-IDF 5.x rejects an any DNS address with `ESP_ERR_ESP_NETIF_INVALID_PARAMS`, so a static IP config without DNS failed to start. Applies to Ethernet, WiFi STA and the DHCP server mode, which share the function (`src/esp32/ciot_tcp.c`). The code doesn't clear a DNS server set before (e.g. by a previous DHCP lease); on Ethernet, after the driver restart, names no longer resolved on the bench (`getaddrinfo() returns 202`).
+* `ciot_eth_start` stopped the driver before applying the new config and returned on the first error, leaving the Ethernet stopped until a reboot. It now keeps a copy of the previous config: when the driver was running and the new config is rejected, it applies the previous one again and restarts the driver (`Config rejected (err N), restoring the previous one`; if that fails too, `Previous config failed too ... ethernet stopped`). The original error is still returned to the caller, and `get_data CONFIG` shows the config in use. On a first start (boot) or after a stop there is no running config to go back to, so the requested config stays stored, as before (`src/esp32/ciot_eth.c`).
+
 **Event buffer per interface: an event of one task no longer overwrites the event another task is handling (#86):**
 
 * `src/core/ciot_iface.c` had one file-scope `ciot_event_t` for every iface. `ciot_iface_send_event_type`, `ciot_iface_send_event_data` and `ciot_iface_process_data` wrote it and called the event handler from the caller's task, with no lock. An iface that delivers from its own task could have the bytes its handler was reading replaced by the event of another task.
