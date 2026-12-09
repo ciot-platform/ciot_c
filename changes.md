@@ -2,6 +2,11 @@
 
 ### Changes
 
+**ESP32 static IP: DNS `0.0.0.0` means no DNS, and a rejected Ethernet config no longer leaves the driver stopped (#134, also in `v0.28.0.9`):**
+
+* `ciot_tcp_set_ip_cfg` no longer calls `esp_netif_set_dns_info` when the configured DNS is `0.0.0.0`; it applies the IP, gateway and mask and logs `DNS 0.0.0.0: DNS not set` (WARN). ESP-IDF 5.x rejects an any DNS address with `ESP_ERR_ESP_NETIF_INVALID_PARAMS`, so a static IP config without DNS failed to start. Applies to Ethernet, WiFi STA and the DHCP server mode, which share the function (`src/esp32/ciot_tcp.c`). A DNS server set before (e.g. by a previous DHCP lease) is not cleared.
+* `ciot_eth_start` stopped the driver before applying the new config and returned on the first error, leaving the Ethernet stopped until a reboot. It now keeps a copy of the previous config: when the new one is rejected, it restores it and, if the driver was running, applies it again and restarts the driver. The original error is still returned to the caller, and `get_data CONFIG` shows the previous config (`src/esp32/ciot_eth.c`).
+
 **HTTP client: portable bounded requests and complete response metadata (#109):**
 
 * Added one asynchronous request/response contract for Mongoose and ESP-IDF. Requests support GET, POST, PUT, PATCH and DELETE with complete URL, timeout, binary/text body, custom Content-Type and additional headers; `Content-Length` is sent explicitly (`include/ciot_http_client.h`, `src/common/ciot_http_client_base.c`, `src/mg/ciot_http_client.c`, `src/esp32/ciot_http_client.c`).
