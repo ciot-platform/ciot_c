@@ -23,7 +23,8 @@ extern "C" {
 /**
  * @brief Network timeout of the ESP-IDF MQTT client, in milliseconds.
  *
- * Bounds every connect, read and write. With a TLS broker it bounds the TCP connect
+ * Bounds every connect, read and write; the DNS lookup of the broker host is not
+ * covered (getaddrinfo uses the lwIP DNS timeouts). With a TLS broker it bounds the TCP connect
  * and each wait for the broker during the handshake, not the whole handshake: esp-mqtt
  * runs the handshake on a blocking socket, so the crypto time is not counted. Raise it
  * if the broker can take longer than this to answer one handshake step.
@@ -43,8 +44,9 @@ extern "C" {
  * Memory after an abort: the socket is closed with unsent data, so lwIP keeps its PCB
  * (FIN_WAIT_1) and the queued data, up to CONFIG_LWIP_TCP_SND_BUF_DEFAULT, until it
  * stops retransmitting (CONFIG_LWIP_TCP_MAXRTX). Each abort also holds one of the
- * CONFIG_LWIP_MAX_ACTIVE_TCP PCBs for that time, so a link that drops faster than
- * lwIP frees them can run out of PCBs or heap, and new connections fail until it does.
+ * CONFIG_LWIP_MAX_ACTIVE_TCP PCBs for that time; when they are all in use, lwIP frees
+ * the oldest FIN_WAIT_1 PCB for a new connection, so the limit on a link that drops
+ * faster than lwIP frees them is heap, not PCBs.
  */
 #ifndef CIOT_CONFIG_MQTT_CLIENT_NETWORK_TIMEOUT_MS
 #define CIOT_CONFIG_MQTT_CLIENT_NETWORK_TIMEOUT_MS 2000
