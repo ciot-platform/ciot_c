@@ -83,14 +83,16 @@ ciot_err_t ciot_eth_start(ciot_eth_t self, ciot_tcp_cfg_t *cfg)
     }
 
     ciot_err_t err = ciot_eth_apply(self, cfg);
-    if(err != CIOT_ERR_OK)
+    if(err != CIOT_ERR_OK && was_started)
     {
-        // A rejected config must not leave the driver stopped: go back to the previous one
+        // A rejected config must not leave a running driver stopped: go back to the previous one.
+        // Without a running driver (first start, or after a stop) there is nothing to go back to,
+        // so the requested config stays stored, as before.
         CIOT_LOGE(TAG, "Config rejected (err %d), restoring the previous one", (int)err);
-        CIOT_ERR_PRINT(TAG, ciot_tcp_set_cfg(self->base.tcp, &prev_cfg));
-        if(was_started)
+        ciot_err_t restore_err = ciot_eth_apply(self, &prev_cfg);
+        if(restore_err != CIOT_ERR_OK)
         {
-            CIOT_ERR_PRINT(TAG, ciot_eth_apply(self, &prev_cfg));
+            CIOT_LOGE(TAG, "Previous config failed too (err %d): ethernet stopped", (int)restore_err);
         }
     }
 
