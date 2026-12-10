@@ -64,6 +64,7 @@ static void ciot_flag_unlock(volatile bool *flag);
 #endif
 #if CIOT_CONFIG_EVENT_SLOT == 1
 static bool ciot_flag_get(volatile bool *flag);
+static void ciot_flag_set(volatile bool *flag);
 static ciot_err_t ciot_event_slot_put(ciot_t self, ciot_iface_t *sender, ciot_event_t *event);
 static void ciot_event_slot_task(ciot_t self);
 #endif
@@ -882,6 +883,21 @@ static bool ciot_flag_get(volatile bool *flag)
 #endif
 }
 
+// Sets a flag read by another context with ciot_flag_get, with release ordering: what was written
+// before it is visible once the flag reads true. ciot_flag_lock only has acquire ordering.
+static void ciot_flag_set(volatile bool *flag)
+{
+#if defined(CIOT_CORE_CRITICAL_ENTER)
+    CIOT_CORE_CRITICAL_ENTER();
+    *flag = true;
+    CIOT_CORE_CRITICAL_EXIT();
+#elif defined(__GNUC__) || defined(__clang__)
+    __atomic_store_n(flag, true, __ATOMIC_RELEASE);
+#else
+    *flag = true;
+#endif
+}
+
 // Called by the sender, in its own context (the ESP32 HTTP client reports from its worker task).
 // Returns CIOT_ERR_BUSY when the slot still holds an event that ciot_task has not delivered.
 static ciot_err_t ciot_event_slot_put(ciot_t self, ciot_iface_t *sender, ciot_event_t *event)
@@ -894,7 +910,7 @@ static ciot_err_t ciot_event_slot_put(ciot_t self, ciot_iface_t *sender, ciot_ev
     slot->event = *event;
     slot->sender = sender;
     // Published after the copy: ciot_event_slot_task only reads an event that is complete.
-    ciot_flag_lock(&slot->ready);
+    ciot_flag_set(&slot->ready);
     return CIOT_ERR_OK;
 }
 
