@@ -117,6 +117,27 @@ ciot_err_t ciot_http_server_send_bytes(ciot_http_server_t self, uint8_t *data, i
     return CIOT_ERR_OK;
 }
 
+// Answers a message the core did not take (busy with another request, or a frame that does not
+// decode): no response will come for it, and the client would wait until its own timeout.
+// 503 tells the client to retry.
+static void ciot_http_server_send_rejected(struct mg_connection *c, ciot_err_t err)
+{
+    const char *status = err == CIOT_ERR_BUSY ? "503 Service Unavailable\r\nRetry-After: 1"
+                         : err == CIOT_ERR_DESERIALIZATION ? "400 Bad Request"
+                         : "500 Internal Server Error";
+    CIOT_LOGW(TAG, "Message not taken by the core: %s", ciot_err_to_message(err));
+    mg_printf(c,
+              "HTTP/1.0 %s\r\n"
+#ifdef CIOT_CONFIG_HTTP_SERVER_ALLOW_ORIGIN
+              "Access-Control-Allow-Origin: " CIOT_CONFIG_HTTP_SERVER_ALLOW_ORIGIN "\r\n"
+#endif
+              "Content-Length: 0\r\n\r\n",
+              status);
+    // The response is complete. Like mg_http_reply, clear is_resp: while it is set, Mongoose parses
+    // no further request on this connection and does not honor "Connection: close".
+    c->is_resp = 0;
+}
+
 static bool check_method(struct mg_http_message *hm, const char *method)
 {
     size_t len = strlen(method);
@@ -179,7 +200,14 @@ static void ciot_http_server_event_handler(struct mg_connection *c, int ev, void
         self->conn_tx = c;
         if (mg_match(hm->uri, mg_str(base->cfg.route), NULL) && check_method(hm, "POST"))
         {
-            ciot_iface_send_event_data(&base->iface, CIOT_EVENT_TYPE_MSG, (uint8_t *)hm->body.buf, hm->body.len);
+            size_t sent = c->send.len;
+            ciot_err_t err = ciot_iface_send_event_data(&base->iface, CIOT_EVENT_TYPE_MSG, (uint8_t *)hm->body.buf, hm->body.len);
+            // A message answered while it was handled (e.g. the error reply to a CUSTOM msg) already
+            // has its response queued on the connection.
+            if (err != CIOT_ERR_OK && c->send.len == sent)
+            {
+                ciot_http_server_send_rejected(c, err);
+            }
         }
         else if(self->base.custom_api.enabled && mg_match(hm->uri, mg_str(self->base.custom_api.uri), NULL))
         {
