@@ -39,14 +39,14 @@ struct ciot_http_client
 
 static void ciot_httpc_event_handler(struct mg_connection *c, int ev, void *ev_data);
 static const char *ciot_httpc_get_method(ciot_http_client_method_t method);
-static ciot_err_t ciot_httpc_send_request(struct mg_connection *c, ciot_http_client_t self);
+static ciot_err_t ciot_http_client_send_request(struct mg_connection *c, ciot_http_client_t self);
 static ciot_err_t ciot_httpc_parse_expected_size(struct mg_http_message *message, size_t *expected_size);
 static bool ciot_httpc_is_chunked(struct mg_http_message *message);
 static size_t ciot_httpc_buffered_body(struct mg_connection *c, struct mg_http_message *message,
                                        bool chunked, ciot_http_client_base_t *append_to);
-static void ciot_httpc_terminate(struct mg_connection *c, ciot_http_client_t self);
-static void ciot_httpc_close(ciot_http_client_t self);
-static void ciot_httpc_fail(struct mg_connection *c, ciot_http_client_t self, ciot_err_t error);
+static void ciot_http_client_terminate(struct mg_connection *c, ciot_http_client_t self);
+static void ciot_http_client_close(ciot_http_client_t self);
+static void ciot_http_client_fail(struct mg_connection *c, ciot_http_client_t self, ciot_err_t error);
 
 ciot_http_client_t ciot_http_client_new(void *handle)
 {
@@ -68,7 +68,7 @@ ciot_err_t ciot_http_client_start(ciot_http_client_t self, ciot_http_client_cfg_
 ciot_err_t ciot_http_client_stop(ciot_http_client_t self)
 {
     CIOT_ERR_NULL_CHECK(self);
-    ciot_httpc_close(self);
+    ciot_http_client_close(self);
     ciot_http_client_base_cancel(&self->base);
     self->base.started = false;
     return CIOT_ERR_OK;
@@ -138,17 +138,17 @@ static void ciot_httpc_event_handler(struct mg_connection *c, int ev, void *ev_d
         {
             // A deadline before the connection completes (DNS, SYN retries) is a connection
             // failure; after it, no status line is a timeout.
-            ciot_httpc_terminate(c, self);
-            ciot_httpc_fail(c, self, context->connected ? CIOT_ERR_TIMEOUT : CIOT_ERR_CONNECTION);
+            ciot_http_client_terminate(c, self);
+            ciot_http_client_fail(c, self, context->connected ? CIOT_ERR_TIMEOUT : CIOT_ERR_CONNECTION);
         }
         break;
 
     case MG_EV_CONNECT:
         context->connected = true;
         self->base.status.state = CIOT_HTTP_CLIENT_STATE_CONNECTED;
-        if (ciot_httpc_send_request(c, self) != CIOT_ERR_OK)
+        if (ciot_http_client_send_request(c, self) != CIOT_ERR_OK)
         {
-            ciot_httpc_terminate(c, self);
+            ciot_http_client_terminate(c, self);
             ciot_http_client_base_finish(&self->base, 0, CIOT_ERR_SEND_DATA, false, false);
         }
         break;
@@ -177,7 +177,7 @@ static void ciot_httpc_event_handler(struct mg_connection *c, int ev, void *ev_d
         if (overflow)
         {
             ciot_httpc_buffered_body(c, message, chunked, &self->base);
-            ciot_httpc_terminate(c, self);
+            ciot_http_client_terminate(c, self);
             ciot_http_client_base_finish(&self->base, (uint16_t)mg_http_status(message),
                                          CIOT_ERR_OVERFLOW, true, false);
         }
@@ -197,7 +197,7 @@ static void ciot_httpc_event_handler(struct mg_connection *c, int ev, void *ev_d
         bool truncated = append_error == CIOT_ERR_OVERFLOW;
         bool complete = !truncated && ((size_err == CIOT_ERR_OK && expected == message->body.len) ||
                                        size_err == CIOT_ERR_NOT_FOUND);
-        ciot_httpc_terminate(c, self);
+        ciot_http_client_terminate(c, self);
         ciot_http_client_base_finish(&self->base, (uint16_t)mg_http_status(message),
                                       truncated ? CIOT_ERR_OVERFLOW
                                                 : complete ? CIOT_ERR_OK : CIOT_ERR_INVALID_RESPONSE,
@@ -206,15 +206,15 @@ static void ciot_httpc_event_handler(struct mg_connection *c, int ev, void *ev_d
     }
 
     case MG_EV_ERROR:
-        ciot_httpc_terminate(c, self);
-        ciot_httpc_fail(c, self, CIOT_ERR_CONNECTION);
+        ciot_http_client_terminate(c, self);
+        ciot_http_client_fail(c, self, CIOT_ERR_CONNECTION);
         break;
 
     case MG_EV_CLOSE:
         if (!context->terminal)
         {
             context->terminal = true;
-            ciot_httpc_fail(c, self, CIOT_ERR_CONNECTION);
+            ciot_http_client_fail(c, self, CIOT_ERR_CONNECTION);
         }
         break;
 
@@ -223,7 +223,7 @@ static void ciot_httpc_event_handler(struct mg_connection *c, int ev, void *ev_d
     }
 }
 
-static ciot_err_t ciot_httpc_send_request(struct mg_connection *c, ciot_http_client_t self)
+static ciot_err_t ciot_http_client_send_request(struct mg_connection *c, ciot_http_client_t self)
 {
     ciot_http_client_base_t *base = &self->base;
     const char *method = ciot_httpc_get_method(base->request.method);
@@ -374,7 +374,7 @@ static size_t ciot_httpc_buffered_body(struct mg_connection *c, struct mg_http_m
 
 // Marks the connection as finished for this client before a terminal event is published.
 // Mongoose frees c on the poll after is_closing, so self->connection must not keep it.
-static void ciot_httpc_terminate(struct mg_connection *c, ciot_http_client_t self)
+static void ciot_http_client_terminate(struct mg_connection *c, ciot_http_client_t self)
 {
     ciot_http_mg_context_t *context = (ciot_http_mg_context_t *)c->data;
     context->terminal = true;
@@ -390,7 +390,7 @@ static void ciot_httpc_terminate(struct mg_connection *c, ciot_http_client_t sel
  * received, any failure is an incomplete body: INVALID_RESPONSE with the received status.
  * Before it, error is reported with http_status 0.
  */
-static void ciot_httpc_fail(struct mg_connection *c, ciot_http_client_t self, ciot_err_t error)
+static void ciot_http_client_fail(struct mg_connection *c, ciot_http_client_t self, ciot_err_t error)
 {
     ciot_http_mg_context_t *context = (ciot_http_mg_context_t *)c->data;
     if (context->headers_received)
@@ -402,7 +402,7 @@ static void ciot_httpc_fail(struct mg_connection *c, ciot_http_client_t self, ci
     ciot_http_client_base_finish(&self->base, 0, error, false, false);
 }
 
-static void ciot_httpc_close(ciot_http_client_t self)
+static void ciot_http_client_close(ciot_http_client_t self)
 {
     if (self->connection != NULL)
     {
