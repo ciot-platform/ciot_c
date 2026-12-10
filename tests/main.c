@@ -38,6 +38,9 @@ void test_ciot_http_client_short_body_keeps_status(void);
 void test_ciot_http_client_stalled_body_keeps_status(void);
 void test_ciot_http_client_503_is_done(void);
 void test_ciot_http_client_close_delimited_body_is_done(void);
+void test_ciot_http_client_close_delimited_stall_keeps_status(void);
+void test_ciot_http_client_partial_headers_have_no_status(void);
+void test_ciot_http_client_reset_during_upload_is_connection(void);
 
 // Queue regression tests
 void test_ciot_queue_starting_discards_unexpected_event_and_continues(void);
@@ -49,6 +52,7 @@ void test_ciot_iface_event_buf_shared_without_own_buffer(void);
 void test_ciot_iface_event_buf_alloc_once(void);
 void test_ciot_http_server_rebind_releases_previous_listener(void);
 void test_ciot_http_server_busy_core_answers_503(void);
+void test_ciot_http_server_rejected_keeps_connection_usable(void);
 
 // Core busy tests
 #if CIOT_CONFIG_DIRECT_MSG == 1
@@ -146,6 +150,9 @@ int main(void)
     RUN_TEST(test_ciot_http_client_stalled_body_keeps_status);
     RUN_TEST(test_ciot_http_client_503_is_done);
     RUN_TEST(test_ciot_http_client_close_delimited_body_is_done);
+    RUN_TEST(test_ciot_http_client_close_delimited_stall_keeps_status);
+    RUN_TEST(test_ciot_http_client_partial_headers_have_no_status);
+    RUN_TEST(test_ciot_http_client_reset_during_upload_is_connection);
 
     // Queue regression tests
     RUN_TEST(test_ciot_queue_starting_discards_unexpected_event_and_continues);
@@ -157,6 +164,7 @@ int main(void)
     RUN_TEST(test_ciot_iface_event_buf_alloc_once);
     RUN_TEST(test_ciot_http_server_rebind_releases_previous_listener);
     RUN_TEST(test_ciot_http_server_busy_core_answers_503);
+    RUN_TEST(test_ciot_http_server_rejected_keeps_connection_usable);
 
     // Core busy tests
 #if CIOT_CONFIG_DIRECT_MSG == 1

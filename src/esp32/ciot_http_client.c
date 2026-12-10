@@ -54,6 +54,10 @@ struct ciot_http_client
     bool resp_has_length;
     bool resp_has_encoding;
     bool resp_closed_by_fin;
+    // Request phase of the current hop: the request headers were sent, and the response
+    // (headers, body or redirect) started. A failure between both is the request body upload.
+    bool req_headers_sent;
+    bool resp_started;
 };
 
 static void ciot_httpc_task(void *args);
@@ -62,11 +66,13 @@ static esp_http_client_method_t ciot_httpc_method(ciot_http_client_method_t meth
 static ciot_err_t ciot_httpc_error_from_esp(esp_err_t error);
 static ciot_err_t ciot_httpc_result_error(esp_err_t result, uint16_t http_status, bool truncated,
                                           bool complete);
-static bool ciot_httpc_close_delimited_end(ciot_http_client_t self, esp_err_t result, uint16_t http_status);
-static void ciot_httpc_worker_finish(ciot_http_client_t self, esp_http_client_handle_t handle,
-                                     uint32_t generation, uint16_t status, ciot_err_t error,
-                                     bool truncated, bool complete);
-static bool ciot_httpc_worker_cancelled(ciot_http_client_t self, uint32_t generation);
+static bool ciot_http_client_close_delimited_end(ciot_http_client_t self, esp_err_t result, uint16_t http_status);
+static bool ciot_http_client_close_delimited_stall(ciot_http_client_t self, esp_err_t result, uint16_t http_status);
+static bool ciot_http_client_upload_failed(ciot_http_client_t self, esp_err_t result);
+static void ciot_http_client_worker_finish(ciot_http_client_t self, esp_http_client_handle_t handle,
+                                          uint32_t generation, uint16_t status, ciot_err_t error,
+                                          bool truncated, bool complete);
+static bool ciot_http_client_worker_cancelled(ciot_http_client_t self, uint32_t generation);
 
 ciot_http_client_t ciot_http_client_new(void *handle)
 {
@@ -145,7 +151,7 @@ bool ciot_http_client_request_busy(ciot_http_client_t self)
     return busy;
 }
 
-static bool ciot_httpc_worker_cancelled(ciot_http_client_t self, uint32_t generation)
+static bool ciot_http_client_worker_cancelled(ciot_http_client_t self, uint32_t generation)
 {
     taskENTER_CRITICAL(&self->lock);
     bool cancelled = self->cancel_requested;
@@ -160,9 +166,9 @@ static void ciot_httpc_task(void *args)
     const uint32_t generation = self->worker_generation;
     taskEXIT_CRITICAL(&self->lock);
     esp_http_client_handle_t handle = NULL;
-    if (ciot_httpc_worker_cancelled(self, generation))
+    if (ciot_http_client_worker_cancelled(self, generation))
     {
-        ciot_httpc_worker_finish(self, handle, generation, 0, CIOT_ERR_OK, false, false);
+        ciot_http_client_worker_finish(self, handle, generation, 0, CIOT_ERR_OK, false, false);
         goto exit;
     }
 
@@ -180,7 +186,7 @@ static void ciot_httpc_task(void *args)
     handle = esp_http_client_init(&config);
     if (handle == NULL)
     {
-        ciot_httpc_worker_finish(self, handle, generation, 0, CIOT_ERR_NO_MEMORY, false, false);
+        ciot_http_client_worker_finish(self, handle, generation, 0, CIOT_ERR_NO_MEMORY, false, false);
         goto exit;
     }
 
@@ -190,7 +196,7 @@ static void ciot_httpc_task(void *args)
                                        self->base.request.headers[i].name,
                                        self->base.request.headers[i].value) != ESP_OK)
         {
-            ciot_httpc_worker_finish(self, handle, generation, 0, CIOT_ERR_INVALID_HEADER, false, false);
+            ciot_http_client_worker_finish(self, handle, generation, 0, CIOT_ERR_INVALID_HEADER, false, false);
             goto exit;
         }
     }
@@ -200,7 +206,7 @@ static void ciot_httpc_task(void *args)
     {
         if (esp_http_client_set_header(handle, "Content-Type", self->base.request.content_type) != ESP_OK)
         {
-            ciot_httpc_worker_finish(self, handle, generation, 0, CIOT_ERR_INVALID_HEADER, false, false);
+            ciot_http_client_worker_finish(self, handle, generation, 0, CIOT_ERR_INVALID_HEADER, false, false);
             goto exit;
         }
     }
@@ -209,7 +215,7 @@ static void ciot_httpc_task(void *args)
     {
         if (esp_http_client_set_header(handle, "Content-Type", "application/octet-stream") != ESP_OK)
         {
-            ciot_httpc_worker_finish(self, handle, generation, 0, CIOT_ERR_INVALID_HEADER, false, false);
+            ciot_http_client_worker_finish(self, handle, generation, 0, CIOT_ERR_INVALID_HEADER, false, false);
             goto exit;
         }
     }
@@ -220,7 +226,7 @@ static void ciot_httpc_task(void *args)
         snprintf(content_length, sizeof(content_length), "%lu", (unsigned long)self->base.request.body_size);
         if (esp_http_client_set_header(handle, "Content-Length", content_length) != ESP_OK)
         {
-            ciot_httpc_worker_finish(self, handle, generation, 0, CIOT_ERR_INVALID_HEADER, false, false);
+            ciot_http_client_worker_finish(self, handle, generation, 0, CIOT_ERR_INVALID_HEADER, false, false);
             goto exit;
         }
     }
@@ -231,21 +237,23 @@ static void ciot_httpc_task(void *args)
                                                             (int)self->base.request.body_size);
         if (post_err != ESP_OK)
         {
-            ciot_httpc_worker_finish(self, handle, generation, 0, CIOT_ERR_FAIL, false, false);
+            ciot_http_client_worker_finish(self, handle, generation, 0, CIOT_ERR_FAIL, false, false);
             goto exit;
         }
     }
 
     // Last check before the transport is touched: a request stopped until here is never sent.
-    if (ciot_httpc_worker_cancelled(self, generation))
+    if (ciot_http_client_worker_cancelled(self, generation))
     {
-        ciot_httpc_worker_finish(self, handle, generation, 0, CIOT_ERR_OK, false, false);
+        ciot_http_client_worker_finish(self, handle, generation, 0, CIOT_ERR_OK, false, false);
         goto exit;
     }
 
     self->resp_has_length = false;
     self->resp_has_encoding = false;
     self->resp_closed_by_fin = false;
+    self->req_headers_sent = false;
+    self->resp_started = false;
     esp_err_t result = esp_http_client_perform(handle);
     // esp_http_client sets the status to -1 before it reads the headers: below 100 means no
     // status line was received.
@@ -258,22 +266,25 @@ static void ciot_httpc_task(void *args)
     }
     bool truncated = self->base.response.truncated;
     bool complete = !truncated &&
-                    (result == ESP_OK || ciot_httpc_close_delimited_end(self, result, http_status));
-    ciot_err_t error = ciot_httpc_result_error(result, http_status, truncated, complete);
+                    ((result == ESP_OK && !ciot_http_client_close_delimited_stall(self, result, http_status)) ||
+                     ciot_http_client_close_delimited_end(self, result, http_status));
+    ciot_err_t error = ciot_http_client_upload_failed(self, result)
+                           ? CIOT_ERR_CONNECTION
+                           : ciot_httpc_result_error(result, http_status, truncated, complete);
     if (error == CIOT_ERR_CONNECTION || error == CIOT_ERR_TIMEOUT)
     {
         // No response on this connection. A status kept from an earlier hop (an authentication
         // retry after a 401) is not it.
         http_status = 0;
     }
-    ciot_httpc_worker_finish(self, handle, generation, http_status, error, truncated, complete);
+    ciot_http_client_worker_finish(self, handle, generation, http_status, error, truncated, complete);
  exit:
     vTaskDelete(NULL);
 }
 
-static void ciot_httpc_worker_finish(ciot_http_client_t self, esp_http_client_handle_t handle,
-                                     uint32_t generation, uint16_t status, ciot_err_t error,
-                                     bool truncated, bool complete)
+static void ciot_http_client_worker_finish(ciot_http_client_t self, esp_http_client_handle_t handle,
+                                          uint32_t generation, uint16_t status, ciot_err_t error,
+                                          bool truncated, bool complete)
 {
     if (handle != NULL)
     {
@@ -281,7 +292,7 @@ static void ciot_httpc_worker_finish(ciot_http_client_t self, esp_http_client_ha
     }
     // Released before the terminal event, so its handler can start the next request. A cancelled
     // worker publishes nothing.
-    bool publish = !ciot_httpc_worker_cancelled(self, generation);
+    bool publish = !ciot_http_client_worker_cancelled(self, generation);
     taskENTER_CRITICAL(&self->lock);
     self->worker_busy = false;
     self->cancel_requested = false;
@@ -302,7 +313,7 @@ static esp_err_t ciot_httpc_event_handler(esp_http_client_event_t *event)
     taskENTER_CRITICAL(&self->lock);
     uint32_t generation = self->worker_generation;
     taskEXIT_CRITICAL(&self->lock);
-    if (ciot_httpc_worker_cancelled(self, generation))
+    if (ciot_http_client_worker_cancelled(self, generation))
     {
         return ESP_OK;
     }
@@ -313,6 +324,7 @@ static esp_err_t ciot_httpc_event_handler(esp_http_client_event_t *event)
         self->base.status.state = CIOT_HTTP_CLIENT_STATE_CONNECTED;
         break;
     case HTTP_EVENT_ON_DATA:
+        self->resp_started = true;
         if (event->data != NULL && event->data_len > 0)
         {
             ciot_http_client_base_append_response(&self->base,
@@ -326,15 +338,22 @@ static esp_err_t ciot_httpc_event_handler(esp_http_client_event_t *event)
         self->resp_has_length = false;
         self->resp_has_encoding = false;
         self->resp_closed_by_fin = false;
+        self->req_headers_sent = true;
+        self->resp_started = false;
         self->base.response.body_size = 0;
         self->base.response.truncated = false;
         break;
     case HTTP_EVENT_ON_HEADER:
+        self->resp_started = true;
         if (event->header_key != NULL)
         {
             self->resp_has_length |= strcasecmp(event->header_key, "Content-Length") == 0;
             self->resp_has_encoding |= strcasecmp(event->header_key, "Transfer-Encoding") == 0;
         }
+        break;
+    case HTTP_EVENT_REDIRECT:
+    case HTTP_EVENT_ON_FINISH:
+        self->resp_started = true;
         break;
     case HTTP_EVENT_ERROR:
         self->base.status.state = CIOT_HTTP_CLIENT_STATE_ERROR;
@@ -371,10 +390,33 @@ static esp_http_client_method_t ciot_httpc_method(ciot_http_client_method_t meth
  * chunked and reports the FIN as ESP_ERR_HTTP_INCOMPLETE_DATA; the body was already delivered.
  * A reset or a stall there is still an incomplete body.
  */
-static bool ciot_httpc_close_delimited_end(ciot_http_client_t self, esp_err_t result, uint16_t http_status)
+static bool ciot_http_client_close_delimited_end(ciot_http_client_t self, esp_err_t result, uint16_t http_status)
 {
     return result == ESP_ERR_HTTP_INCOMPLETE_DATA && http_status != 0 && !self->resp_has_length &&
            !self->resp_has_encoding && self->resp_closed_by_fin;
+}
+
+/**
+ * True when perform() returned ESP_OK for a body without Content-Length nor Transfer-Encoding
+ * that the server never closed. esp_http_client reports the close as an error (see
+ * ciot_http_client_close_delimited_end()), but a read timeout feeds zero bytes to its parser, which
+ * takes it as the end of the body: the body is then partial. 1xx, 204 and 304 have no body.
+ */
+static bool ciot_http_client_close_delimited_stall(ciot_http_client_t self, esp_err_t result, uint16_t http_status)
+{
+    return result == ESP_OK && http_status >= 200 && http_status != 204 && http_status != 304 &&
+           !self->resp_has_length && !self->resp_has_encoding;
+}
+
+/**
+ * True when writing the request body failed after the request headers were sent, before any
+ * response. esp_http_client_send_post_data() returns the negative transport result there (e.g.
+ * ESP_FAIL after a reset) instead of ESP_ERR_HTTP_WRITE_DATA. Every esp_http_client error after
+ * the response started is a positive ESP_ERR_* code or follows a response header.
+ */
+static bool ciot_http_client_upload_failed(ciot_http_client_t self, esp_err_t result)
+{
+    return result < 0 && self->req_headers_sent && !self->resp_started;
 }
 
 /**
@@ -393,10 +435,11 @@ static ciot_err_t ciot_httpc_result_error(esp_err_t result, uint16_t http_status
     {
         return CIOT_ERR_OK;
     }
-    // Only the body phase of perform() returns these after the headers of this hop were parsed.
+    // Only the body phase of perform() returns these after the headers of this hop were parsed
+    // (ESP_OK: a close-delimited body that stalled).
     if (http_status != 0 &&
-        (result == ESP_ERR_HTTP_READ_TIMEOUT || result == ESP_ERR_HTTP_CONNECTION_CLOSED ||
-         result == ESP_ERR_HTTP_INCOMPLETE_DATA))
+        (result == ESP_OK || result == ESP_ERR_HTTP_READ_TIMEOUT ||
+         result == ESP_ERR_HTTP_CONNECTION_CLOSED || result == ESP_ERR_HTTP_INCOMPLETE_DATA))
     {
         return CIOT_ERR_INVALID_RESPONSE;
     }

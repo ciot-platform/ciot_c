@@ -133,6 +133,9 @@ static void ciot_http_server_send_rejected(struct mg_connection *c, ciot_err_t e
 #endif
               "Content-Length: 0\r\n\r\n",
               status);
+    // The response is complete. Like mg_http_reply, clear is_resp: while it is set, Mongoose parses
+    // no further request on this connection and does not honor "Connection: close".
+    c->is_resp = 0;
 }
 
 static bool check_method(struct mg_http_message *hm, const char *method)
