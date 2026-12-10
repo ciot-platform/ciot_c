@@ -32,10 +32,30 @@ static ciot_err_t client_event_handler(ciot_iface_t *sender, ciot_event_t *event
     return CIOT_ERR_OK;
 }
 
+static void server_reset(struct mg_connection *connection)
+{
+    // A zero linger turns the close into a reset (RST).
+    struct linger linger = {1, 0};
+#ifdef _WIN32
+    setsockopt((SOCKET)(size_t)connection->fd, SOL_SOCKET, SO_LINGER, (const char *)&linger, sizeof(linger));
+#else
+    setsockopt((int)(size_t)connection->fd, SOL_SOCKET, SO_LINGER, &linger, sizeof(linger));
+#endif
+    connection->is_closing = 1;
+}
+
 static void server_handler(struct mg_connection *connection, int event, void *event_data)
 {
-    if (event != MG_EV_HTTP_MSG)
+    if (event == MG_EV_HTTP_HDRS &&
+        mg_match(((struct mg_http_message *)event_data)->uri, mg_str("/upload-reset"), NULL))
     {
+        // Resets as soon as the request headers arrive, while the request body may still be sent.
+        server_reset(connection);
+        return;
+    }
+    if (event != MG_EV_HTTP_MSG || connection->data[0] == 'S')
+    {
+        // 'S': a stalled response is being sent, see /close-delimited-stall.
         return;
     }
     struct mg_http_message *message = event_data;
@@ -53,6 +73,71 @@ static void server_handler(struct mg_connection *connection, int event, void *ev
 
     if (mg_match(message->uri, mg_str("/timeout"), NULL))
     {
+        return;
+    }
+    if (mg_match(message->uri, mg_str("/drop"), NULL))
+    {
+        // Closes (FIN) before any byte of the response.
+        connection->is_closing = 1;
+        return;
+    }
+    if (mg_match(message->uri, mg_str("/reset"), NULL))
+    {
+        // Resets (RST) before any byte of the response.
+        server_reset(connection);
+        return;
+    }
+    if (mg_match(message->uri, mg_str("/short"), NULL))
+    {
+        // Advertises 10 bytes, sends 3 and closes.
+        mg_printf(connection, "HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\nabc");
+        connection->is_resp = 0;
+        connection->is_draining = 1;
+        return;
+    }
+    if (mg_match(message->uri, mg_str("/stall"), NULL))
+    {
+        // Advertises 10 bytes, sends 3 and keeps the connection open.
+        mg_printf(connection, "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc");
+        connection->is_resp = 0;
+        return;
+    }
+    if (mg_match(message->uri, mg_str("/close-delimited"), NULL))
+    {
+        // No Content-Length nor chunked: the body ends when the server closes.
+        mg_printf(connection, "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nhello");
+        connection->is_resp = 0;
+        connection->is_draining = 1;
+        return;
+    }
+    if (mg_match(message->uri, mg_str("/close-delimited-stall"), NULL))
+    {
+        // No Content-Length nor chunked: sends part of the body and keeps the connection open.
+        // The Mongoose client answers each read of such a response with a 411 (mongoose #2593),
+        // which this server would parse as a new request: those are not answered.
+        mg_printf(connection, "HTTP/1.1 200 OK\r\n\r\nhel");
+        connection->is_resp = 0;
+        connection->data[0] = 'S';
+        return;
+    }
+    if (mg_match(message->uri, mg_str("/partial-headers"), NULL))
+    {
+        // A status line and part of the headers, without the blank line that ends them; stalls.
+        mg_printf(connection, "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n");
+        connection->is_resp = 0;
+        return;
+    }
+    if (mg_match(message->uri, mg_str("/partial-headers-drop"), NULL))
+    {
+        // The same partial header block, then a close (FIN).
+        mg_printf(connection, "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n");
+        connection->is_resp = 0;
+        connection->is_draining = 1;
+        return;
+    }
+    if (mg_match(message->uri, mg_str("/unavailable"), NULL))
+    {
+        mg_http_reply(connection, 503, "Content-Type: text/plain\r\n", "busy");
         return;
     }
     if (mg_match(message->uri, mg_str("/error"), NULL))
@@ -229,6 +314,11 @@ void test_ciot_http_client_truncation_and_reuse(void)
     TEST_ASSERT_TRUE(response.truncated);
     TEST_ASSERT_FALSE(response.complete);
     TEST_ASSERT_EQUAL(CIOT_ERR_OVERFLOW, response.error);
+    TEST_ASSERT_EQUAL_UINT16(200, response.status_code);
+    ciot_http_client_status_t status;
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_http_client_get_status(g_client, &status));
+    TEST_ASSERT_EQUAL(CIOT_ERR_OVERFLOW, status.error);
+    TEST_ASSERT_EQUAL_UINT32(200, status.http_status);
 
     g_terminal_count = 0;
     snprintf(url, sizeof(url), "%s/ok", g_base_url);
@@ -262,6 +352,7 @@ void test_ciot_http_client_timeout_and_limits(void)
     TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_http_client_get_status(g_client, &status));
     TEST_ASSERT_EQUAL(CIOT_ERR_TIMEOUT, status.error);
     TEST_ASSERT_EQUAL(CIOT_HTTP_CLIENT_STATE_TIMEOUT, status.state);
+    TEST_ASSERT_EQUAL_UINT32(0, status.http_status);
 
     uint8_t oversized[CIOT_CONFIG_HTTP_CLIENT_REQUEST_BODY_SIZE + 1] = {0};
     request.url = "http://127.0.0.1:18888/ok";
@@ -406,6 +497,188 @@ void test_ciot_http_client_status_metadata_reset(void)
     TEST_ASSERT_EQUAL_UINT32(0, status.http_status);
     TEST_ASSERT_EQUAL_UINT32(0, status.response_size);
     TEST_ASSERT_FALSE(status.complete);
+    http_client_teardown();
+}
+
+/**
+ * Sends a GET to url and waits for its terminal event. Returns the status the client reports.
+ */
+static ciot_http_client_status_t request_and_wait(const char *url, uint32_t timeout_ms, size_t wait_ms)
+{
+    ciot_http_client_request_t request = {
+        .url = url,
+        .method = CIOT_HTTP_METHOD_GET,
+        .transport = CIOT_HTTP_TRANSPORT_TCP,
+        .timeout_ms = timeout_ms,
+    };
+    g_terminal_count = 0;
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_http_client_request(g_client, &request));
+    TEST_ASSERT_TRUE(wait_terminal(wait_ms));
+    TEST_ASSERT_EQUAL(1, g_terminal_count);
+    ciot_http_client_status_t status;
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_http_client_get_status(g_client, &status));
+    return status;
+}
+
+static void assert_error_status(ciot_err_t error, uint32_t http_status, const ciot_http_client_status_t *status)
+{
+    TEST_ASSERT_EQUAL(CIOT_EVENT_TYPE_ERROR, g_terminal_event.type);
+    TEST_ASSERT_EQUAL(error, status->error);
+    TEST_ASSERT_EQUAL_UINT32(http_status, status->http_status);
+    TEST_ASSERT_FALSE(status->complete);
+}
+
+// Contract row: could not connect (refused).
+void test_ciot_http_client_refused_is_connection(void)
+{
+    http_client_setup();
+    // Nothing listens on the next port. Windows retries a refused SYN for about 2 s, so the
+    // deadline may come first: it must still be a connection failure, not a timeout.
+    char url[80];
+    snprintf(url, sizeof(url), "http://127.0.0.1:%u/ok", (unsigned)(g_port + 1000));
+    ciot_http_client_status_t status = request_and_wait(url, 500, 4000);
+    assert_error_status(CIOT_ERR_CONNECTION, 0, &status);
+    http_client_teardown();
+}
+
+// Contract row: could not connect (DNS failure or no DNS answer before the deadline).
+void test_ciot_http_client_dns_failure_is_connection(void)
+{
+    http_client_setup();
+    ciot_http_client_status_t status = request_and_wait("http://ciot-http-test.invalid:8080/ok", 500, 5000);
+    assert_error_status(CIOT_ERR_CONNECTION, 0, &status);
+    http_client_teardown();
+}
+
+// Contract row: connection closed (FIN) before the status line.
+void test_ciot_http_client_drop_before_response_is_connection(void)
+{
+    http_client_setup();
+    char url[80];
+    snprintf(url, sizeof(url), "%s/drop", g_base_url);
+    ciot_http_client_status_t status = request_and_wait(url, 1000, 2000);
+    assert_error_status(CIOT_ERR_CONNECTION, 0, &status);
+    http_client_teardown();
+}
+
+// Contract row: connection reset (RST) before the status line.
+void test_ciot_http_client_reset_before_response_is_connection(void)
+{
+    http_client_setup();
+    char url[80];
+    snprintf(url, sizeof(url), "%s/reset", g_base_url);
+    ciot_http_client_status_t status = request_and_wait(url, 1000, 2000);
+    assert_error_status(CIOT_ERR_CONNECTION, 0, &status);
+    http_client_teardown();
+}
+
+// Contract row: status line received, body shorter than Content-Length, then close.
+void test_ciot_http_client_short_body_keeps_status(void)
+{
+    http_client_setup();
+    char url[80];
+    snprintf(url, sizeof(url), "%s/short", g_base_url);
+    ciot_http_client_status_t status = request_and_wait(url, 1000, 2000);
+    assert_error_status(CIOT_ERR_INVALID_RESPONSE, 200, &status);
+    TEST_ASSERT_EQUAL_UINT32(10, status.expected_size);
+    http_client_teardown();
+}
+
+// Contract row: status line received, the server stalls in the middle of the body.
+void test_ciot_http_client_stalled_body_keeps_status(void)
+{
+    http_client_setup();
+    char url[80];
+    snprintf(url, sizeof(url), "%s/stall", g_base_url);
+    ciot_http_client_status_t status = request_and_wait(url, 200, 2000);
+    assert_error_status(CIOT_ERR_INVALID_RESPONSE, 200, &status);
+    TEST_ASSERT_EQUAL(CIOT_HTTP_CLIENT_STATE_ERROR, status.state);
+    http_client_teardown();
+}
+
+// Contract row: full response with an error status is DONE with that status.
+void test_ciot_http_client_503_is_done(void)
+{
+    http_client_setup();
+    char url[80];
+    snprintf(url, sizeof(url), "%s/unavailable", g_base_url);
+    ciot_http_client_status_t status = request_and_wait(url, 1000, 2000);
+    TEST_ASSERT_EQUAL(CIOT_EVENT_TYPE_DONE, g_terminal_event.type);
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, status.error);
+    TEST_ASSERT_EQUAL_UINT32(503, status.http_status);
+    TEST_ASSERT_TRUE(status.complete);
+    http_client_teardown();
+}
+
+// A body without Content-Length that ends on close is a full response.
+void test_ciot_http_client_close_delimited_body_is_done(void)
+{
+    http_client_setup();
+    char url[80];
+    snprintf(url, sizeof(url), "%s/close-delimited", g_base_url);
+    ciot_http_client_status_t status = request_and_wait(url, 1000, 2000);
+    TEST_ASSERT_EQUAL(CIOT_EVENT_TYPE_DONE, g_terminal_event.type);
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, status.error);
+    TEST_ASSERT_EQUAL_UINT32(200, status.http_status);
+    TEST_ASSERT_EQUAL_UINT32(5, status.response_size);
+    TEST_ASSERT_EQUAL_UINT32(0, status.expected_size);
+    TEST_ASSERT_TRUE(status.complete);
+    http_client_teardown();
+}
+
+// Contract row: status line received, body incomplete. A close-delimited body that stalls is
+// partial, not a full response (on ESP-IDF, perform() returns ESP_OK on that read timeout).
+void test_ciot_http_client_close_delimited_stall_keeps_status(void)
+{
+    http_client_setup();
+    char url[80];
+    snprintf(url, sizeof(url), "%s/close-delimited-stall", g_base_url);
+    ciot_http_client_status_t status = request_and_wait(url, 200, 2000);
+    assert_error_status(CIOT_ERR_INVALID_RESPONSE, 200, &status);
+    TEST_ASSERT_EQUAL_UINT32(0, status.expected_size);
+    http_client_teardown();
+}
+
+// Boundary of the contract: the status line counts as received only with the whole header block,
+// as on ESP-IDF. A partial header block that stalls is a timeout, and one that is closed is a
+// connection failure, both with http_status 0.
+void test_ciot_http_client_partial_headers_have_no_status(void)
+{
+    http_client_setup();
+    char url[80];
+    snprintf(url, sizeof(url), "%s/partial-headers", g_base_url);
+    ciot_http_client_status_t status = request_and_wait(url, 200, 2000);
+    assert_error_status(CIOT_ERR_TIMEOUT, 0, &status);
+
+    snprintf(url, sizeof(url), "%s/partial-headers-drop", g_base_url);
+    status = request_and_wait(url, 1000, 2000);
+    assert_error_status(CIOT_ERR_CONNECTION, 0, &status);
+    http_client_teardown();
+}
+
+// Contract row: connection reset before the status line, here while the request body is sent.
+void test_ciot_http_client_reset_during_upload_is_connection(void)
+{
+    http_client_setup();
+    static uint8_t body[CIOT_CONFIG_HTTP_CLIENT_REQUEST_BODY_SIZE];
+    memset(body, 'x', sizeof(body));
+    char url[80];
+    snprintf(url, sizeof(url), "%s/upload-reset", g_base_url);
+    ciot_http_client_request_t request = {
+        .url = url,
+        .method = CIOT_HTTP_METHOD_POST,
+        .transport = CIOT_HTTP_TRANSPORT_TCP,
+        .timeout_ms = 1000,
+        .body = body,
+        .body_size = sizeof(body),
+    };
+    g_terminal_count = 0;
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_http_client_request(g_client, &request));
+    TEST_ASSERT_TRUE(wait_terminal(2000));
+    TEST_ASSERT_EQUAL(1, g_terminal_count);
+    ciot_http_client_status_t status;
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_http_client_get_status(g_client, &status));
+    assert_error_status(CIOT_ERR_CONNECTION, 0, &status);
     http_client_teardown();
 }
 

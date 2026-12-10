@@ -30,6 +30,17 @@ void test_ciot_http_client_chunked_response(void);
 void test_ciot_http_client_chunked_overflow(void);
 void test_ciot_http_client_status_metadata_reset(void);
 void test_ciot_http_client_core_sync_commands_reply(void);
+void test_ciot_http_client_refused_is_connection(void);
+void test_ciot_http_client_dns_failure_is_connection(void);
+void test_ciot_http_client_drop_before_response_is_connection(void);
+void test_ciot_http_client_reset_before_response_is_connection(void);
+void test_ciot_http_client_short_body_keeps_status(void);
+void test_ciot_http_client_stalled_body_keeps_status(void);
+void test_ciot_http_client_503_is_done(void);
+void test_ciot_http_client_close_delimited_body_is_done(void);
+void test_ciot_http_client_close_delimited_stall_keeps_status(void);
+void test_ciot_http_client_partial_headers_have_no_status(void);
+void test_ciot_http_client_reset_during_upload_is_connection(void);
 
 // Queue regression tests
 void test_ciot_queue_starting_discards_unexpected_event_and_continues(void);
@@ -131,6 +142,17 @@ int main(void)
     RUN_TEST(test_ciot_http_client_chunked_overflow);
     RUN_TEST(test_ciot_http_client_status_metadata_reset);
     RUN_TEST(test_ciot_http_client_core_sync_commands_reply);
+    RUN_TEST(test_ciot_http_client_refused_is_connection);
+    RUN_TEST(test_ciot_http_client_dns_failure_is_connection);
+    RUN_TEST(test_ciot_http_client_drop_before_response_is_connection);
+    RUN_TEST(test_ciot_http_client_reset_before_response_is_connection);
+    RUN_TEST(test_ciot_http_client_short_body_keeps_status);
+    RUN_TEST(test_ciot_http_client_stalled_body_keeps_status);
+    RUN_TEST(test_ciot_http_client_503_is_done);
+    RUN_TEST(test_ciot_http_client_close_delimited_body_is_done);
+    RUN_TEST(test_ciot_http_client_close_delimited_stall_keeps_status);
+    RUN_TEST(test_ciot_http_client_partial_headers_have_no_status);
+    RUN_TEST(test_ciot_http_client_reset_during_upload_is_connection);
 
     // Queue regression tests
     RUN_TEST(test_ciot_queue_starting_discards_unexpected_event_and_continues);
