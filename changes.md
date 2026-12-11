@@ -2,6 +2,13 @@
 
 ### Changes
 
+**SYS reset reason and reset count: filled on nRF52, no RTC garbage on ESP32/ESP8266 (#130):**
+
+* nRF52: `reset_reason` and `reset_count` were always 0. `ciot_sys_new` now reads `RESETREAS` and clears it (directly while the SoftDevice is disabled, through `sd_power_reset_reason_get`/`_clr` when it is enabled), so each boot reports only its own cause. The raw mask goes to `reset_reason` (`RESETPIN` 0x1, `DOG` 0x2, `SREQ` 0x4, `LOCKUP` 0x8, `OFF` 0x10000...); power-on and brownout leave it at 0. Read in `ciot_sys_new`, so the fields are filled even when the SYS interface has no config and is never started (`src/nrf/ciot_sys.c`).
+* nRF52: `reset_count` counts every reset since power-on, software and pin resets included, in `ciot_sys_noinit` (`uint32_t` magic + `uint32_t` count, 8 bytes) placed with `CIOT_CONFIG_SYS_NOINIT_ATTR`, by default `__attribute__((section(".noinit")))`. It is zeroed when `RESETREAS` is 0 or the magic is invalid. The application linker script must provide a `.noinit` section outside the RAM the bootloader uses (the nRF5 SDK `nrf_common.ld` has none, and GNU ld then places it right after `.bss`, where a Secure DFU bootloader overwrites it); with the section in the wrong place the count stays at 1.
+* ESP32 and ESP8266: the RTC counter was an `int` zeroed only on `ESP_RST_POWERON` and `ESP_RST_SW`, so a first boot reported as brownout (slow supply ramp) started from whatever the RTC RAM held (e.g. `reset_count` 563472228). It is now a `uint32_t` with a magic value, also in `RTC_NOINIT_ATTR`, and is zeroed when the magic is invalid, whatever the reset reason. Zeroing on `POWERON`/`SW` is unchanged (`src/esp32/ciot_sys.c`, `src/esp8266/ciot_sys.c`).
+* Meaning per platform and the `.noinit` requirement documented in `include/ciot_sys.h`.
+
 **ESP32 static IP: DNS `0.0.0.0` means no DNS, and a rejected Ethernet config no longer leaves the driver stopped (#134):**
 
 * `ciot_tcp_set_ip_cfg` no longer calls `esp_netif_set_dns_info` when the configured DNS is `0.0.0.0`; it applies the IP, gateway and mask and logs `DNS 0.0.0.0: DNS not set` (WARN). ESP-IDF 5.x rejects an any DNS address with `ESP_ERR_ESP_NETIF_INVALID_PARAMS`, so a static IP config without DNS failed to start. Applies to Ethernet, WiFi STA and the DHCP server mode, which share the function (`src/esp32/ciot_tcp.c`). The code doesn't clear a DNS server set before (e.g. by a previous DHCP lease); on Ethernet, after the driver restart, names no longer resolved on the bench (`getaddrinfo() returns 202`).
