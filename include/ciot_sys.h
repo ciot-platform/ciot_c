@@ -42,8 +42,8 @@ typedef struct ciot_sys *ciot_sys_t;
  * - Both are read in ciot_sys_new, so they are filled even when the interface is never started.
  *   RESETREAS is read directly while the SoftDevice is disabled, and through sd_power_reset_reason_*
  *   when it is enabled.
- * - The counter (struct ciot_sys_noinit_t ciot_sys_noinit: uint32_t magic + uint32_t reset_count,
- *   8 bytes, 4-byte aligned) is placed with CIOT_CONFIG_SYS_NOINIT_ATTR, by default
+ * - The counter (global ciot_sys_noinit, of type ciot_sys_noinit_t: uint32_t magic + uint32_t
+ *   reset_count, 8 bytes, 4-byte aligned) is placed with CIOT_CONFIG_SYS_NOINIT_ATTR, by default
  *   __attribute__((section(".noinit"))). The application linker script must provide that section,
  *   NOLOAD, outside the RAM used by the bootloader and not zeroed by the startup code. The nRF5 SDK
  *   nrf_common.ld has no .noinit; without it GNU ld places the orphan section right after .bss, which
