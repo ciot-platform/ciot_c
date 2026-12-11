@@ -24,6 +24,35 @@ extern "C" {
 
 typedef struct ciot_sys *ciot_sys_t;
 
+/*
+ * status.reset_reason and status.reset_count, per platform:
+ *
+ * ESP32 / ESP8266:
+ * - reset_reason: esp_reset_reason_t of the last boot.
+ * - reset_count: resets since the counter was last zeroed, kept in RTC RAM (RTC_NOINIT_ATTR) with a
+ *   magic value. Zeroed on ESP_RST_POWERON and ESP_RST_SW, or when the magic is invalid (e.g. a first
+ *   boot after power-on reported as brownout); then 1 is added. Read in ciot_sys_start.
+ *
+ * nRF52:
+ * - reset_reason: raw NRF_POWER->RESETREAS mask (RESETPIN 0x1, DOG 0x2, SREQ 0x4, LOCKUP 0x8,
+ *   OFF 0x10000, ...), interpreted by hw_type. Power-on and brownout leave it at 0. The register is
+ *   cleared after the read, so each boot reports only its own cause.
+ * - reset_count: every reset since power-on, software and pin resets included (unlike ESP32, where a
+ *   software restart zeroes it). Zeroed when RESETREAS is 0 or the magic is invalid; then 1 is added.
+ * - Both are read in ciot_sys_new, so they are filled even when the interface is never started.
+ *   RESETREAS is read directly while the SoftDevice is disabled, and through sd_power_reset_reason_*
+ *   when it is enabled.
+ * - The counter (global ciot_sys_noinit, of type ciot_sys_noinit_t: uint32_t magic + uint32_t
+ *   reset_count, 8 bytes, 4-byte aligned) is placed with CIOT_CONFIG_SYS_NOINIT_ATTR, by default
+ *   __attribute__((section(".noinit"))). The application linker script must provide that section,
+ *   NOLOAD, outside the RAM used by the bootloader and not zeroed by the startup code. The nRF5 SDK
+ *   nrf_common.ld has no .noinit; without it GNU ld places the orphan section right after .bss, which
+ *   a Secure DFU bootloader (low RAM up to its initial stack) overwrites on every boot. Suggested: a
+ *   small NOINIT region carved from the top of RAM (reduce the RAM LENGTH), so the application stack
+ *   ends below it. With the section in the wrong place the magic still guards against garbage, but
+ *   the count stays at 1.
+ */
+
 typedef struct ciot_sys_base
 {
     ciot_iface_t iface;
