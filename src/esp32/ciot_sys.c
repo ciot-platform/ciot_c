@@ -31,7 +31,12 @@ struct ciot_sys
     EventGroupHandle_t event_group;
 };
 
-RTC_NOINIT_ATTR int rst_count;
+#define CIOT_SYS_RESET_COUNT_MAGIC 0x52435354UL
+
+// RTC RAM is not initialized on any boot: the magic tells a counter written by this code from
+// whatever the RAM held (e.g. a first boot after power-on reported as brownout).
+RTC_NOINIT_ATTR static uint32_t rst_count_magic;
+RTC_NOINIT_ATTR static uint32_t rst_count;
 
 ciot_sys_t ciot_sys_new(void *handle)
 {
@@ -47,13 +52,15 @@ ciot_err_t ciot_sys_start(ciot_sys_t self, ciot_sys_cfg_t *cfg)
 
     ciot_sys_base_t *base = &self->base;
 
-    if (esp_reset_reason() == ESP_RST_POWERON || esp_reset_reason() == ESP_RST_SW)
+    esp_reset_reason_t reason = esp_reset_reason();
+    if (rst_count_magic != CIOT_SYS_RESET_COUNT_MAGIC || reason == ESP_RST_POWERON || reason == ESP_RST_SW)
     {
+        rst_count_magic = CIOT_SYS_RESET_COUNT_MAGIC;
         rst_count = 0;
     }
 
     rst_count++;
-    base->status.reset_reason = esp_reset_reason();
+    base->status.reset_reason = reason;
     base->status.reset_count = rst_count;
 
     ciot_iface_send_event_type(&base->iface, CIOT_EVENT_TYPE_STARTED);
