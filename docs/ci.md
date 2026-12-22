@@ -42,6 +42,12 @@ The `Release` job runs only on push and only after `Required checks / all` passe
 `develop`, `release` and `main` must have a ruleset that:
 
 * requires a pull request (0 approvals while the repository has a single maintainer; raise it to 1 when there is a second reviewer);
-* requires the status check `Required checks / all`, with the branch up to date;
+* requires the status check `Required checks / all`;
 * blocks direct pushes, force pushes and deletion;
 * has no bypass actors, so it also applies to administrators.
+
+A second ruleset requires the branch to be up to date before merge on `develop` only. Each promotion PR leaves a merge commit on `release` or `main` that its source branch lacks, so there the rule would block every following promotion.
+
+## Hotfixes on `main`
+
+After a fix merged directly into `main`, open a PR that brings `main` back into `develop`, with a new `CIOT_VER`. Use a merge commit: squash and rebase do not record `main` as merged, and the next promotion conflicts.

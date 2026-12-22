@@ -9,6 +9,7 @@
 * The desktop build works on Linux: `CMakelists.txt` files renamed to `CMakeLists.txt`, and `mbus_server` has a Linux target (`examples/mbus_server/main/CMakeLists.txt`, `examples/mbus_server/main/target.h`).
 * The `proxy` and `sparkplugb` examples link again: they enable Modbus, which needs `CIOT_CONFIG_FEATURE_SOCKET` (`examples/proxy/ciot_custom_config.h`, `examples/sparkplugb/ciot_custom_config.h`).
 * CTest finds `ciot_tests` from the root build, and `make test` no longer uses absolute Windows paths (`CMakeLists.txt`, `Makefile`).
+* The branch must be up to date before merge only on `develop`, so promotions to `release` and `main` are not blocked by their own merge commits. How to bring a hotfix back from `main` is documented (`docs/ci.md`).
 
 **SYS reset reason and reset count: filled on nRF52, no RTC garbage on ESP32/ESP8266 (#130, also in `v0.28.0.10`):**
 
