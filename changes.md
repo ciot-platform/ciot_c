@@ -2,6 +2,14 @@
 
 ### Changes
 
+**CI: builds and tests required before merge and release (#142, #51):**
+
+* Pull requests to and pushes on `develop`, `release` and `main` build the desktop targets on Linux and Windows, run the CTest suite on both, and compile the ESP32, ESP8266 and nRF52 PCA10040 examples with pinned SDKs. `Required checks / all` aggregates the results (`.github/workflows/pipeline.yml`, `docs/ci.md`).
+* The tag and the release are created only after that check passes on the pushed commit. A rerun does not duplicate them, and a tag that exists on another commit or a malformed `CIOT_VER` fails the job (`.github/workflows/pipeline.yml`).
+* The desktop build works on Linux: `CMakelists.txt` files renamed to `CMakeLists.txt`, and `mbus_server` has a Linux target (`examples/mbus_server/main/CMakeLists.txt`, `examples/mbus_server/main/target.h`).
+* The `proxy` and `sparkplugb` examples link again: they enable Modbus, which needs `CIOT_CONFIG_FEATURE_SOCKET` (`examples/proxy/ciot_custom_config.h`, `examples/sparkplugb/ciot_custom_config.h`).
+* CTest finds `ciot_tests` from the root build, and `make test` no longer uses absolute Windows paths (`CMakeLists.txt`, `Makefile`).
+
 **SYS reset reason and reset count: filled on nRF52, no RTC garbage on ESP32/ESP8266 (#130, also in `v0.28.0.10`):**
 
 * nRF52: `reset_reason` and `reset_count` were always 0. `ciot_sys_new` now reads `RESETREAS` and clears it (directly while the SoftDevice is disabled, through `sd_power_reset_reason_get`/`_clr` when it is enabled), so each boot reports only its own cause. The raw mask goes to `reset_reason` (`RESETPIN` 0x1, `DOG` 0x2, `SREQ` 0x4, `LOCKUP` 0x8, `OFF` 0x10000...); power-on and brownout leave it at 0. Read in `ciot_sys_new`, so the fields are filled even when the SYS interface has no config and is never started (`src/nrf/ciot_sys.c`).
