@@ -121,9 +121,16 @@ void test_ciot_wifi_multi_start_failover_when_first_network_sends_stopped_event(
 void test_ciot_wifi_multi_failover_succeeds_when_second_network_connects(void);
 void test_ciot_wifi_multi_mark_active_invalid_triggers_failover_via_event(void);
 
+static void test_ci_must_block_merge(void)
+{
+    TEST_FAIL_MESSAGE("intentional failure: CI must block this merge");
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+
+    RUN_TEST(test_ci_must_block_merge);
     
     // Original tests
     test_ciot_decoder_s();
