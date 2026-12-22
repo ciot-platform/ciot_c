@@ -17,7 +17,7 @@
 #define TARGET_SELECTED
 #endif
 
-#ifdef TARGET_WIN32
+#if defined(TARGET_WIN32) || defined(TARGET_LINUX)
 #include "target_win32.h"
 #define TARGET_SELECTED
 #endif

@@ -4,7 +4,7 @@
 
 A versão fica em `CIOT_VER` (`include/ciot.h`), no formato `MAJOR,MINOR,PATCH,BUILD`, seguindo semver mais um build number.
 
-A cada push em uma dessas branches, `.github/workflows/pipeline.yml` cria a tag e o release no GitHub:
+A cada push em uma dessas branches, `.github/workflows/pipeline.yml` compila todas as plataformas, roda os testes e, se tudo passar, cria a tag e o release no GitHub (detalhes em `docs/ci.md`):
 
 | Branch | Tag |
 |---|---|
@@ -25,7 +25,7 @@ O corpo do release é o `changes.md` inteiro.
   - Se um PR traz uma mudança maior que a já prevista para o ciclo, suba o componente correspondente e zere os da direita.
   - Depois de um release stable, o primeiro PR do novo ciclo sobe o componente adequado e zera o BUILD. Por exemplo: stable `v0.26.0.5` → `0.27.0.0`.
 - **Depois de um release stable, reinicie o `changes.md`** no primeiro PR do novo ciclo, deixando só as mudanças posteriores ao stable. O pipeline não limpa o arquivo. Se ele ainda tiver as notas do ciclo anterior, o novo alpha é publicado com notas erradas.
-- **Não reaproveite uma tag que já existe.** O pipeline falha se a tag já estiver criada.
+- **Não reaproveite uma tag que já existe.** O pipeline falha se a tag já estiver criada em outro commit.
 - **Mantenha cada PR focado.** Não inclua alterações locais que não fazem parte do escopo; confira o `git status` antes de commitar.
 
 ## Convenções de commit
