@@ -1,18 +1,264 @@
 name: pipeline
 
 on:
+  pull_request:
+    branches:
+      - "develop"
+      - "release"
+      - "main"
   push:
     branches:
       - "develop"
       - "release"
       - "main"
 
+permissions:
+  contents: read
+
+concurrency:
+  group: pipeline-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
 jobs:
-  release:
-    runs-on: ubuntu-latest
+  host-linux:
+    name: Host / Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Configure
+        run: |
+          mkdir -p logs
+          { gcc --version; cmake --version; } | tee logs/versions.log
+          cmake -S . -B build -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ 2>&1 | tee logs/configure.log
+
+      - name: Build
+        run: cmake --build build --parallel 4 2>&1 | tee logs/build.log
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure --no-tests=error 2>&1 | tee logs/test.log
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: logs-host-linux
+          path: logs
+          overwrite: true
+
+  host-windows:
+    name: Host / Windows
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Configure
+        run: |
+          mkdir -p logs
+          { gcc --version; cmake --version; } | tee logs/versions.log
+          cmake -S . -B build -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ 2>&1 | tee logs/configure.log
+
+      - name: Build
+        run: cmake --build build --parallel 4 2>&1 | tee logs/build.log
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure --no-tests=error 2>&1 | tee logs/test.log
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: logs-host-windows
+          path: logs
+          overwrite: true
+
+  firmware-esp32:
+    name: Firmware / ESP32
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      IDF_IMAGE: espressif/idf:v5.4.5@sha256:37aa8dd680b6ed4b9865b9e64f755d57fc1bda542a213932443217a7596aefa7
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: ciot_c
+          persist-credentials: false
+
+      - name: Build
+        run: |
+          mkdir -p logs
+          docker run --rm -v "$GITHUB_WORKSPACE:/work" -w /work/ciot_c/examples/esp32 \
+            -e IDF_GIT_SAFE_DIR='*' "$IDF_IMAGE" idf.py build 2>&1 | tee logs/build.log
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: logs-firmware-esp32
+          path: logs
+          overwrite: true
+
+  firmware-esp8266:
+    name: Firmware / ESP8266
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      # release/v3.4: the v3.4 tag lacks the NVS API used by src/esp8266
+      SDK_COMMIT: 57350732cb9f4db41d29352a614c21d58e357f3d
+      TOOLCHAIN_URL: https://dl.espressif.com/dl/xtensa-lx106-elf-gcc8_4_0-esp-2020r3-linux-amd64.tar.gz
+      TOOLCHAIN_SHA256: 0a1804b5e2231c6db8b72af6bc2a0f9a5b6994cfba29956d412651109f13fe7e
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: ciot_c
+          persist-credentials: false
+
+      - name: Cache toolchain
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: downloads
+          key: esp8266-${{ env.TOOLCHAIN_SHA256 }}
+
+      - name: Install SDK and toolchain
+        run: |
+          mkdir -p logs downloads toolchain
+          {
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq gperf flex bison libncurses-dev
+
+            [ -f downloads/toolchain.tar.gz ] ||
+              curl -fsSL --retry 3 -o downloads/toolchain.tar.gz "$TOOLCHAIN_URL"
+            echo "$TOOLCHAIN_SHA256  downloads/toolchain.tar.gz" | sha256sum -c -
+            tar xzf downloads/toolchain.tar.gz -C toolchain
+
+            git init -q sdk
+            git -C sdk fetch -q --depth 1 https://github.com/espressif/ESP8266_RTOS_SDK.git "$SDK_COMMIT"
+            git -C sdk checkout -q FETCH_HEAD
+            git -C sdk submodule update -q --init --depth 1
+
+            python3 -m venv venv
+            # the SDK imports pkg_resources, removed from newer setuptools
+            venv/bin/pip install -q 'setuptools<81'
+            venv/bin/pip install -q -r sdk/requirements.txt
+          } 2>&1 | tee logs/setup.log
+
+      - name: Build
+        run: |
+          export PATH="$GITHUB_WORKSPACE/venv/bin:$GITHUB_WORKSPACE/toolchain/xtensa-lx106-elf/bin:$PATH"
+          export IDF_PATH="$GITHUB_WORKSPACE/sdk" CIOT_PATH="$GITHUB_WORKSPACE"
+          make -C ciot_c/examples/esp8266 -j4 all 2>&1 | tee logs/build.log
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: logs-firmware-esp8266
+          path: logs
+          overwrite: true
+
+  firmware-nrf52:
+    name: Firmware / nRF52 PCA10040
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      SDK_URL: https://nsscprodmedia.blob.core.windows.net/prod/software-and-other-downloads/sdks/nrf5/binaries/nrf5_sdk_17.1.0_ddde560.zip
+      SDK_SHA256: 5bfe38e744c39fd7f30e10077ba12df306ef91f368894795d6a3e7a62dc68061
+      GCC_URL: https://developer.arm.com/-/media/Files/downloads/gnu-rm/10.3-2021.10/gcc-arm-none-eabi-10.3-2021.10-x86_64-linux.tar.bz2
+      GCC_SHA256: 97dbb4f019ad1650b732faffcc881689cedc14e2b7ee863d390e0a41ef16c9a3
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: ciot_c
+          persist-credentials: false
+
+      - name: Cache SDK and toolchain
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: downloads
+          key: nrf52-${{ env.SDK_SHA256 }}-${{ env.GCC_SHA256 }}
+
+      - name: Install SDK and toolchain
+        run: |
+          mkdir -p logs downloads
+          {
+            [ -f downloads/sdk.zip ] || curl -fsSL --retry 3 -o downloads/sdk.zip "$SDK_URL"
+            [ -f downloads/gcc.tar.bz2 ] || curl -fsSL --retry 3 -o downloads/gcc.tar.bz2 "$GCC_URL"
+            echo "$SDK_SHA256  downloads/sdk.zip" | sha256sum -c -
+            echo "$GCC_SHA256  downloads/gcc.tar.bz2" | sha256sum -c -
+            unzip -q downloads/sdk.zip
+            mv nRF5_SDK_17.1.0_ddde560 nRF5_SDK_17
+            tar xjf downloads/gcc.tar.bz2
+          } 2>&1 | tee logs/setup.log
+
+      - name: Build
+        # not make -C: its "Entering directory" lines end up in the SDK's object list
+        working-directory: ciot_c/examples/nrf/pca10040/armgcc
+        run: |
+          make -j4 \
+            CIOT_PATH="$GITHUB_WORKSPACE" NRF_PATH="$GITHUB_WORKSPACE" \
+            GNU_INSTALL_ROOT="$GITHUB_WORKSPACE/gcc-arm-none-eabi-10.3-2021.10/bin/" \
+            GNU_VERSION=10.3.1 GNU_PREFIX=arm-none-eabi 2>&1 | tee "$GITHUB_WORKSPACE/logs/build.log"
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: logs-firmware-nrf52
+          path: logs
+          overwrite: true
+
+  required:
+    # Required by the branch ruleset: renaming this job blocks every merge
+    name: Required checks / all
+    if: always()
+    needs:
+      - host-linux
+      - host-windows
+      - firmware-esp32
+      - firmware-esp8266
+      - firmware-nrf52
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Check results
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$RESULTS"
+          jq -e 'all(.[]; .result == "success")' <<< "$RESULTS" > /dev/null
+
+  release:
+    name: Release
+    if: github.event_name == 'push'
+    needs: required
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: release-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -45,34 +291,38 @@ jobs:
 
       - name: Extract firmware version
         run: |
-          version=$(grep '${{ env.VERSION_MACRO_NAME }}' ${{ env.HEADER_FILE }} | sed -E 's/.*${{ env.VERSION_MACRO_NAME }} *([0-9]+), *([0-9]+), *([0-9]+), *([0-9]+).*/\1.\2.\3.\4/')
-          if [[ -z "$version" ]]; then
-            echo "Error: ${{ env.VERSION_MACRO_NAME }} not found or malformed in ${{ env.HEADER_FILE }}"
+          version=$(sed -nE "s/^#define +$VERSION_MACRO_NAME +([0-9]+), *([0-9]+), *([0-9]+), *([0-9]+)[[:space:]]*\$/\1.\2.\3.\4/p" "$HEADER_FILE")
+          if [[ ! "$version" =~ ^[0-9]+(\.[0-9]+){3}$ ]]; then
+            echo "::error::$VERSION_MACRO_NAME not found or malformed in $HEADER_FILE"
             exit 1
           fi
           echo "FIRMWARE_VERSION=$version" >> $GITHUB_ENV
 
       - name: Create TAG
-        if: ${{ github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/release' || github.ref == 'refs/heads/main' }}
         run: |
-          git config user.name "github-actions"
-          git config user.email "github-actions@github.com"
+          tag="v$FIRMWARE_VERSION${RELEASE_SUFFIX:+-$RELEASE_SUFFIX}"
 
-          if [ -n "${{ env.RELEASE_SUFFIX }}" ]; then
-            tag="v${{ env.FIRMWARE_VERSION }}-${{ env.RELEASE_SUFFIX }}"
+          if tagged=$(git rev-parse -q --verify "refs/tags/$tag^{commit}"); then
+            if [ "$tagged" != "$GITHUB_SHA" ]; then
+              echo "::error::Tag $tag already exists on $tagged. Bump $VERSION_MACRO_NAME in $HEADER_FILE."
+              exit 1
+            fi
+            echo "Tag $tag already points to this commit"
           else
-            tag="v${{ env.FIRMWARE_VERSION }}"
+            git config user.name "github-actions"
+            git config user.email "github-actions@github.com"
+            git tag -a "$tag" -m "Release $tag" "$GITHUB_SHA"
+            git push origin "refs/tags/$tag"
           fi
-
-          git tag -a "$tag" -m "Release $tag"
-          git push origin "$tag"
           echo "FINAL_TAG=$tag" >> $GITHUB_ENV
 
       - name: Create release
-        if: ${{ github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/release' || github.ref == 'refs/heads/main' }}
-        uses: softprops/action-gh-release@v1
-        with:
-          prerelease: ${{ env.RELEASE_PRE }}
-          body_path: ${{ github.workspace }}/${{ env.RELEASE_CHANGELOG }}
-          name: ${{ env.RELEASE_KIND }} ${{ env.FINAL_TAG }}
-          tag_name: ${{ env.FINAL_TAG }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$FINAL_TAG" > /dev/null 2>&1; then
+            echo "Release $FINAL_TAG already exists"
+            exit 0
+          fi
+          gh release create "$FINAL_TAG" --verify-tag --prerelease="$RELEASE_PRE" \
+            --title "$RELEASE_KIND $FINAL_TAG" --notes-file "$RELEASE_CHANGELOG"
