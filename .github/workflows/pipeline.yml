@@ -148,7 +148,9 @@ jobs:
             tar xzf downloads/toolchain.tar.gz -C toolchain
 
             git init -q sdk
-            git -C sdk fetch -q --depth 1 https://github.com/espressif/ESP8266_RTOS_SDK.git "$SDK_COMMIT"
+            # the SDK submodule URLs are relative to origin
+            git -C sdk remote add origin https://github.com/espressif/ESP8266_RTOS_SDK.git
+            git -C sdk fetch -q --depth 1 origin "$SDK_COMMIT"
             git -C sdk checkout -q FETCH_HEAD
             git -C sdk submodule update -q --init --depth 1
 
