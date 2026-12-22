@@ -58,23 +58,30 @@ typedef struct ciot_http_client_stop {
 
 /* Message representing HTTP client configuration. */
 typedef struct ciot_http_client_cfg {
-    char url[48]; /* URL for the HTTP request. */
+    char url[256]; /* URL for the HTTP request. */
     ciot_http_client_method_t method; /* HTTP method to use. */
     ciot_http_client_transport_type_t transport; /* Transport type for the HTTP request. */
     uint32_t timeout; /* Timeout for the HTTP request. */
+    char content_type[96]; /* Default Content-Type for request bodies. */
 } ciot_http_client_cfg_t;
 
 /* Message representing HTTP client status. */
 typedef struct ciot_http_client_status {
     ciot_http_client_state_t state; /* State of the HTTP client. */
     uint32_t error; /* Error code, if any. */
+    uint32_t http_status; /* HTTP response status code; zero when no response exists. */
+    uint32_t response_size; /* Number of response body bytes retained. */
+    uint32_t expected_size; /* Advertised response body size; zero when unknown. */
+    bool truncated; /* Whether the response exceeded configured capacity. */
+    bool complete; /* Whether the HTTP response completed successfully. */
 } ciot_http_client_status_t;
 
+typedef PB_BYTES_ARRAY_T(128) ciot_http_client_req_send_body_t;
 /* Message representing data to be sent by the HTTP client. */
 typedef struct ciot_http_client_req_send {
     bool has_config;
     ciot_http_client_cfg_t config; /* Configuration for the HTTP client. */
-    pb_byte_t body[128]; /* Body of the HTTP request. */
+    ciot_http_client_req_send_body_t body; /* Body of the HTTP request. */
 } ciot_http_client_req_send_t;
 
 /* Message representing setting a header for the HTTP client request. */
@@ -162,16 +169,16 @@ extern "C" {
 
 /* Initializer values for message structs */
 #define CIOT_HTTP_CLIENT_STOP_INIT_DEFAULT       {0}
-#define CIOT_HTTP_CLIENT_CFG_INIT_DEFAULT        {"", _CIOT_HTTP_CLIENT_METHOD_MIN, _CIOT_HTTP_CLIENT_TRANSPORT_TYPE_MIN, 0}
-#define CIOT_HTTP_CLIENT_STATUS_INIT_DEFAULT     {_CIOT_HTTP_CLIENT_STATE_MIN, 0}
-#define CIOT_HTTP_CLIENT_REQ_SEND_INIT_DEFAULT   {false, CIOT_HTTP_CLIENT_CFG_INIT_DEFAULT, {0}}
+#define CIOT_HTTP_CLIENT_CFG_INIT_DEFAULT        {"", _CIOT_HTTP_CLIENT_METHOD_MIN, _CIOT_HTTP_CLIENT_TRANSPORT_TYPE_MIN, 0, ""}
+#define CIOT_HTTP_CLIENT_STATUS_INIT_DEFAULT     {_CIOT_HTTP_CLIENT_STATE_MIN, 0, 0, 0, 0, 0, 0}
+#define CIOT_HTTP_CLIENT_REQ_SEND_INIT_DEFAULT   {false, CIOT_HTTP_CLIENT_CFG_INIT_DEFAULT, {0, {0}}}
 #define CIOT_HTTP_CLIENT_REQ_SET_HEADER_INIT_DEFAULT {"", ""}
 #define CIOT_HTTP_CLIENT_REQ_INIT_DEFAULT        {0, {CIOT_HTTP_CLIENT_REQ_SEND_INIT_DEFAULT}}
 #define CIOT_HTTP_CLIENT_DATA_INIT_DEFAULT       {0, {CIOT_HTTP_CLIENT_STOP_INIT_DEFAULT}}
 #define CIOT_HTTP_CLIENT_STOP_INIT_ZERO          {0}
-#define CIOT_HTTP_CLIENT_CFG_INIT_ZERO           {"", _CIOT_HTTP_CLIENT_METHOD_MIN, _CIOT_HTTP_CLIENT_TRANSPORT_TYPE_MIN, 0}
-#define CIOT_HTTP_CLIENT_STATUS_INIT_ZERO        {_CIOT_HTTP_CLIENT_STATE_MIN, 0}
-#define CIOT_HTTP_CLIENT_REQ_SEND_INIT_ZERO      {false, CIOT_HTTP_CLIENT_CFG_INIT_ZERO, {0}}
+#define CIOT_HTTP_CLIENT_CFG_INIT_ZERO           {"", _CIOT_HTTP_CLIENT_METHOD_MIN, _CIOT_HTTP_CLIENT_TRANSPORT_TYPE_MIN, 0, ""}
+#define CIOT_HTTP_CLIENT_STATUS_INIT_ZERO        {_CIOT_HTTP_CLIENT_STATE_MIN, 0, 0, 0, 0, 0, 0}
+#define CIOT_HTTP_CLIENT_REQ_SEND_INIT_ZERO      {false, CIOT_HTTP_CLIENT_CFG_INIT_ZERO, {0, {0}}}
 #define CIOT_HTTP_CLIENT_REQ_SET_HEADER_INIT_ZERO {"", ""}
 #define CIOT_HTTP_CLIENT_REQ_INIT_ZERO           {0, {CIOT_HTTP_CLIENT_REQ_SEND_INIT_ZERO}}
 #define CIOT_HTTP_CLIENT_DATA_INIT_ZERO          {0, {CIOT_HTTP_CLIENT_STOP_INIT_ZERO}}
@@ -181,8 +188,14 @@ extern "C" {
 #define CIOT_HTTP_CLIENT_CFG_METHOD_TAG          2
 #define CIOT_HTTP_CLIENT_CFG_TRANSPORT_TAG       3
 #define CIOT_HTTP_CLIENT_CFG_TIMEOUT_TAG         4
+#define CIOT_HTTP_CLIENT_CFG_CONTENT_TYPE_TAG    5
 #define CIOT_HTTP_CLIENT_STATUS_STATE_TAG        1
 #define CIOT_HTTP_CLIENT_STATUS_ERROR_TAG        2
+#define CIOT_HTTP_CLIENT_STATUS_HTTP_STATUS_TAG  3
+#define CIOT_HTTP_CLIENT_STATUS_RESPONSE_SIZE_TAG 4
+#define CIOT_HTTP_CLIENT_STATUS_EXPECTED_SIZE_TAG 5
+#define CIOT_HTTP_CLIENT_STATUS_TRUNCATED_TAG    6
+#define CIOT_HTTP_CLIENT_STATUS_COMPLETE_TAG     7
 #define CIOT_HTTP_CLIENT_REQ_SEND_CONFIG_TAG     1
 #define CIOT_HTTP_CLIENT_REQ_SEND_BODY_TAG       2
 #define CIOT_HTTP_CLIENT_REQ_SET_HEADER_HEADER_TAG 1
@@ -204,19 +217,25 @@ extern "C" {
 X(a, STATIC,   SINGULAR, STRING,   url,               1) \
 X(a, STATIC,   SINGULAR, UENUM,    method,            2) \
 X(a, STATIC,   SINGULAR, UENUM,    transport,         3) \
-X(a, STATIC,   SINGULAR, UINT32,   timeout,           4)
+X(a, STATIC,   SINGULAR, UINT32,   timeout,           4) \
+X(a, STATIC,   SINGULAR, STRING,   content_type,      5)
 #define CIOT_HTTP_CLIENT_CFG_CALLBACK NULL
 #define CIOT_HTTP_CLIENT_CFG_DEFAULT NULL
 
 #define CIOT_HTTP_CLIENT_STATUS_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, UENUM,    state,             1) \
-X(a, STATIC,   SINGULAR, UINT32,   error,             2)
+X(a, STATIC,   SINGULAR, UINT32,   error,             2) \
+X(a, STATIC,   SINGULAR, UINT32,   http_status,       3) \
+X(a, STATIC,   SINGULAR, UINT32,   response_size,     4) \
+X(a, STATIC,   SINGULAR, UINT32,   expected_size,     5) \
+X(a, STATIC,   SINGULAR, BOOL,     truncated,         6) \
+X(a, STATIC,   SINGULAR, BOOL,     complete,          7)
 #define CIOT_HTTP_CLIENT_STATUS_CALLBACK NULL
 #define CIOT_HTTP_CLIENT_STATUS_DEFAULT NULL
 
 #define CIOT_HTTP_CLIENT_REQ_SEND_FIELDLIST(X, a) \
 X(a, STATIC,   OPTIONAL, MESSAGE,  config,            1) \
-X(a, STATIC,   SINGULAR, FIXED_LENGTH_BYTES, body,              2)
+X(a, STATIC,   SINGULAR, BYTES,    body,              2)
 #define CIOT_HTTP_CLIENT_REQ_SEND_CALLBACK NULL
 #define CIOT_HTTP_CLIENT_REQ_SEND_DEFAULT NULL
 #define ciot_http_client_req_send_t_config_MSGTYPE ciot_http_client_cfg_t
@@ -266,12 +285,12 @@ extern const pb_msgdesc_t ciot_http_client_data_t_msg;
 
 /* Maximum encoded size of messages (where known) */
 #define CIOT_CIOT_PROTO_V2_HTTP_CLIENT_PB_H_MAX_SIZE CIOT_HTTP_CLIENT_DATA_SIZE
-#define CIOT_HTTP_CLIENT_CFG_SIZE                59
-#define CIOT_HTTP_CLIENT_DATA_SIZE               198
-#define CIOT_HTTP_CLIENT_REQ_SEND_SIZE           192
+#define CIOT_HTTP_CLIENT_CFG_SIZE                365
+#define CIOT_HTTP_CLIENT_DATA_SIZE               505
+#define CIOT_HTTP_CLIENT_REQ_SEND_SIZE           499
 #define CIOT_HTTP_CLIENT_REQ_SET_HEADER_SIZE     34
-#define CIOT_HTTP_CLIENT_REQ_SIZE                195
-#define CIOT_HTTP_CLIENT_STATUS_SIZE             8
+#define CIOT_HTTP_CLIENT_REQ_SIZE                502
+#define CIOT_HTTP_CLIENT_STATUS_SIZE             30
 #define CIOT_HTTP_CLIENT_STOP_SIZE               0
 
 #ifdef __cplusplus

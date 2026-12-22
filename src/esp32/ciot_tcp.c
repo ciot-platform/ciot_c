@@ -238,7 +238,16 @@ static ciot_err_t ciot_tcp_set_ip_cfg(ciot_tcp_t self, ciot_tcp_cfg_t *cfg)
         dns_info.ip.type = IPADDR_TYPE_V4;
 
         CIOT_ERR_RETURN(esp_netif_set_ip_info(netif, &ip_info));
-        CIOT_ERR_RETURN(esp_netif_set_dns_info(netif, ESP_NETIF_DNS_MAIN, &dns_info));
+
+        // DNS 0.0.0.0 means "no DNS": esp_netif rejects an any address, so leave it unset
+        if (dns_info.ip.u_addr.ip4.addr != IPADDR_ANY)
+        {
+            CIOT_ERR_RETURN(esp_netif_set_dns_info(netif, ESP_NETIF_DNS_MAIN, &dns_info));
+        }
+        else
+        {
+            CIOT_LOGW(TAG, "DNS 0.0.0.0: DNS not set");
+        }
 
         ciot_tcp_info_t *info = self->base.info;
         info->ip[0] = ip4_addr1(&ip_info.ip);

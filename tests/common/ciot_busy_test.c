@@ -17,6 +17,10 @@ static ciot_msg_data_t g_cfg;
 static ciot_msg_data_t *g_cfgs[4];
 
 static int g_app_calls;
+static int g_app_acks;
+static ciot_iface_t *g_app_last_ack_sender;
+static int g_app_dev_acks;
+static ciot_event_type_t g_app_last_ack_type;
 static ciot_msg_t g_app_last_msg;
 static int g_busy_calls;
 static ciot_err_t g_app_ret;
@@ -72,6 +76,13 @@ static ciot_err_t mock_app_handler(ciot_iface_t *sender, ciot_event_t *event, vo
         g_app_calls++;
         g_app_last_msg = event->msg;
     }
+    else if(ciot_iface_event_is_ack(event->type))
+    {
+        g_app_acks++;
+        g_app_dev_acks += sender == &g_dev_iface;
+        g_app_last_ack_sender = sender;
+        g_app_last_ack_type = event->type;
+    }
     return g_app_ret;
 }
 
@@ -118,6 +129,10 @@ static void busy_test_setup(void)
     g_cfgs[3] = NULL;
 
     g_app_calls = 0;
+    g_app_acks = 0;
+    g_app_last_ack_sender = NULL;
+    g_app_dev_acks = 0;
+    g_app_last_ack_type = CIOT_EVENT_TYPE_UNKNOWN;
     g_busy_calls = 0;
     g_app_ret = CIOT_ERR_OK;
     g_sent_size = 0;
@@ -546,8 +561,14 @@ void test_ciot_pending_event_other_iface_does_not_overwrite_ack(void)
     TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_task(g_ciot));
     TEST_ASSERT_EQUAL(CIOT_STATE_PENDING_EVENT, g_ciot->status.state);
 
+#if CIOT_CONFIG_EVENT_SLOT == 1
+    // No request is pending on g_dev_iface: its ack waits in the event slot instead of being dropped
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_iface_send_event_type(&g_dev_iface, CIOT_EVENT_TYPE_STARTED));
+    TEST_ASSERT_EQUAL(0, g_busy_calls);
+#else
     TEST_ASSERT_EQUAL(CIOT_ERR_BUSY, ciot_iface_send_event_type(&g_dev_iface, CIOT_EVENT_TYPE_STARTED));
     TEST_ASSERT_EQUAL(1, g_busy_calls);
+#endif
     // The pending event is still the ack (the next ciot_task takes the sender from its iface)
     TEST_ASSERT_EQUAL(CIOT_EVENT_TYPE_STARTED, g_ciot->receiver.event.type);
     TEST_ASSERT_EQUAL_UINT32(g_ack_iface.info.id, g_ciot->receiver.event.msg.iface.id);
@@ -556,6 +577,9 @@ void test_ciot_pending_event_other_iface_does_not_overwrite_ack(void)
 
     TEST_ASSERT_EQUAL(CIOT_STATE_STARTED, g_ciot->status.state);
     assert_ack_response_sent(201);
+#if CIOT_CONFIG_EVENT_SLOT == 1
+    TEST_ASSERT_EQUAL(1, g_app_dev_acks);
+#endif
 
     busy_test_cleanup();
 }
@@ -593,3 +617,83 @@ void test_ciot_pending_event_async_ack_does_not_block_core(void)
 
     busy_test_cleanup();
 }
+
+#if CIOT_CONFIG_EVENT_SLOT == 1
+
+// An ack of an iface with no request pending on it (e.g. the end of an HTTP request the application
+// made directly) does not make the core busy: it reaches the application from the next ciot_task.
+void test_ciot_event_slot_ack_does_not_make_core_busy(void)
+{
+    busy_test_setup();
+
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_iface_send_event_type(&g_dev_iface, CIOT_EVENT_TYPE_DONE));
+    TEST_ASSERT_EQUAL(CIOT_STATE_STARTED, g_ciot->status.state);
+    TEST_ASSERT_EQUAL(0, g_app_acks);
+
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_task(g_ciot));
+    TEST_ASSERT_EQUAL(1, g_app_acks);
+    TEST_ASSERT_TRUE(g_app_last_ack_sender == &g_dev_iface);
+    TEST_ASSERT_EQUAL(CIOT_EVENT_TYPE_DONE, g_app_last_ack_type);
+    TEST_ASSERT_EQUAL(CIOT_STATE_STARTED, g_ciot->status.state);
+
+    // Delivered once
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_task(g_ciot));
+    TEST_ASSERT_EQUAL(1, g_app_acks);
+
+    busy_test_cleanup();
+}
+
+// The case seen on the PD gateway: an HTTP server request arriving right after the ack is taken,
+// instead of being dropped as busy.
+void test_ciot_event_slot_request_after_ack_is_taken(void)
+{
+    busy_test_setup();
+
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_iface_send_event_type(&g_dev_iface, CIOT_EVENT_TYPE_DONE));
+    make_core_busy();
+    TEST_ASSERT_EQUAL(0, g_busy_calls);
+
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_task(g_ciot));
+    TEST_ASSERT_EQUAL(1, g_app_dev_acks);
+    TEST_ASSERT_EQUAL(CIOT_STATE_STARTED, g_ciot->status.state);
+    TEST_ASSERT_TRUE(g_sent_iface == &g_req_iface);
+
+    busy_test_cleanup();
+}
+
+// An ack arriving while the core is busy with a request is kept, not dropped, and the request is
+// still answered.
+void test_ciot_event_slot_ack_kept_while_busy(void)
+{
+    busy_test_setup();
+    make_core_busy();
+
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_iface_send_event_type(&g_dev_iface, CIOT_EVENT_TYPE_ERROR));
+    TEST_ASSERT_EQUAL(0, g_busy_calls);
+    TEST_ASSERT_EQUAL_UINT32(100, g_ciot->receiver.event.msg.id);
+
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_task(g_ciot));
+    TEST_ASSERT_EQUAL(1, g_app_dev_acks);
+    TEST_ASSERT_EQUAL(CIOT_STATE_STARTED, g_ciot->status.state);
+    TEST_ASSERT_TRUE(g_sent_iface == &g_req_iface);
+
+    busy_test_cleanup();
+}
+
+// One event at a time: while the slot holds an ack, the next one takes the receiver, as before.
+void test_ciot_event_slot_in_use_takes_receiver(void)
+{
+    busy_test_setup();
+
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_iface_send_event_type(&g_dev_iface, CIOT_EVENT_TYPE_DONE));
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_iface_send_event_type(&g_req_iface, CIOT_EVENT_TYPE_STOPPED));
+    TEST_ASSERT_EQUAL(CIOT_STATE_BUSY, g_ciot->status.state);
+
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_task(g_ciot));
+    TEST_ASSERT_EQUAL(2, g_app_acks);
+    TEST_ASSERT_EQUAL(CIOT_STATE_STARTED, g_ciot->status.state);
+
+    busy_test_cleanup();
+}
+
+#endif // CIOT_CONFIG_EVENT_SLOT

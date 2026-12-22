@@ -19,8 +19,8 @@ Ciot.HttpServerCfg.address max_size:48
 Ciot.HttpServerCfg.route max_size:32
 Ciot.HttpServerCfg.root max_size:32
 
-Ciot.HttpClientCfg.url max_size:48
-Ciot.HttpClientReqSend.body fixed_length:true
+Ciot.HttpClientCfg.url max_size:256
+Ciot.HttpClientCfg.content_type max_size:96
 Ciot.HttpClientReqSend.body max_size:128
 Ciot.HttpClientReqSetHeader.header max_size:16
 Ciot.HttpClientReqSetHeader.value max_size:16

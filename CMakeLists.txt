@@ -5,6 +5,9 @@
 
 cmake_minimum_required(VERSION 3.10...3.25)
 
+project(ciot_c)
+enable_testing()
+
 add_subdirectory(examples/device)
 add_subdirectory(examples/cli)
 add_subdirectory(examples/ciota)

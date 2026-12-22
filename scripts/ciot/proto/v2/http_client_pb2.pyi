@@ -187,6 +187,7 @@ class HttpClientCfg(google.protobuf.message.Message):
     METHOD_FIELD_NUMBER: builtins.int
     TRANSPORT_FIELD_NUMBER: builtins.int
     TIMEOUT_FIELD_NUMBER: builtins.int
+    CONTENT_TYPE_FIELD_NUMBER: builtins.int
     url: builtins.str
     """URL for the HTTP request."""
     method: global___HttpClientMethod.ValueType
@@ -195,6 +196,8 @@ class HttpClientCfg(google.protobuf.message.Message):
     """Transport type for the HTTP request."""
     timeout: builtins.int
     """Timeout for the HTTP request."""
+    content_type: builtins.str
+    """Default Content-Type for request bodies."""
     def __init__(
         self,
         *,
@@ -202,8 +205,9 @@ class HttpClientCfg(google.protobuf.message.Message):
         method: global___HttpClientMethod.ValueType = ...,
         transport: global___HttpClientTransportType.ValueType = ...,
         timeout: builtins.int = ...,
+        content_type: builtins.str = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["method", b"method", "timeout", b"timeout", "transport", b"transport", "url", b"url"]) -> None: ...
+    def ClearField(self, field_name: typing.Literal["content_type", b"content_type", "method", b"method", "timeout", b"timeout", "transport", b"transport", "url", b"url"]) -> None: ...
 
 global___HttpClientCfg = HttpClientCfg
 
@@ -215,17 +219,37 @@ class HttpClientStatus(google.protobuf.message.Message):
 
     STATE_FIELD_NUMBER: builtins.int
     ERROR_FIELD_NUMBER: builtins.int
+    HTTP_STATUS_FIELD_NUMBER: builtins.int
+    RESPONSE_SIZE_FIELD_NUMBER: builtins.int
+    EXPECTED_SIZE_FIELD_NUMBER: builtins.int
+    TRUNCATED_FIELD_NUMBER: builtins.int
+    COMPLETE_FIELD_NUMBER: builtins.int
     state: global___HttpClientState.ValueType
     """State of the HTTP client."""
     error: builtins.int
     """Error code, if any."""
+    http_status: builtins.int
+    """HTTP response status code; zero when no response exists."""
+    response_size: builtins.int
+    """Number of response body bytes retained."""
+    expected_size: builtins.int
+    """Advertised response body size; zero when unknown."""
+    truncated: builtins.bool
+    """Whether the response exceeded configured capacity."""
+    complete: builtins.bool
+    """Whether the HTTP response completed successfully."""
     def __init__(
         self,
         *,
         state: global___HttpClientState.ValueType = ...,
         error: builtins.int = ...,
+        http_status: builtins.int = ...,
+        response_size: builtins.int = ...,
+        expected_size: builtins.int = ...,
+        truncated: builtins.bool = ...,
+        complete: builtins.bool = ...,
     ) -> None: ...
-    def ClearField(self, field_name: typing.Literal["error", b"error", "state", b"state"]) -> None: ...
+    def ClearField(self, field_name: typing.Literal["complete", b"complete", "error", b"error", "expected_size", b"expected_size", "http_status", b"http_status", "response_size", b"response_size", "state", b"state", "truncated", b"truncated"]) -> None: ...
 
 global___HttpClientStatus = HttpClientStatus
 

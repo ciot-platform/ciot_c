@@ -12,12 +12,35 @@
 #include <stdio.h>
 #include "unity.h"
 #include "ciot_custom_config.h"
+#include "ciot.h"
 
 void test_ciot_decoder_s();
 void test_ciot_decoder_slip();
 void test_ciot_starter();
 void test_ciot_crypt();
 void test_ciot_dfu_nrf();
+
+// HTTP client integration tests
+void test_ciot_http_client_post_with_headers(void);
+void test_ciot_http_client_non_2xx_and_reuse(void);
+void test_ciot_http_client_truncation_and_reuse(void);
+void test_ciot_http_client_timeout_and_limits(void);
+void test_ciot_http_client_rejects_crlf_injection(void);
+void test_ciot_http_client_chunked_response(void);
+void test_ciot_http_client_chunked_overflow(void);
+void test_ciot_http_client_status_metadata_reset(void);
+void test_ciot_http_client_core_sync_commands_reply(void);
+void test_ciot_http_client_refused_is_connection(void);
+void test_ciot_http_client_dns_failure_is_connection(void);
+void test_ciot_http_client_drop_before_response_is_connection(void);
+void test_ciot_http_client_reset_before_response_is_connection(void);
+void test_ciot_http_client_short_body_keeps_status(void);
+void test_ciot_http_client_stalled_body_keeps_status(void);
+void test_ciot_http_client_503_is_done(void);
+void test_ciot_http_client_close_delimited_body_is_done(void);
+void test_ciot_http_client_close_delimited_stall_keeps_status(void);
+void test_ciot_http_client_partial_headers_have_no_status(void);
+void test_ciot_http_client_reset_during_upload_is_connection(void);
 
 // Queue regression tests
 void test_ciot_queue_starting_discards_unexpected_event_and_continues(void);
@@ -28,6 +51,8 @@ void test_ciot_iface_event_buf_keeps_event_while_other_iface_delivers(void);
 void test_ciot_iface_event_buf_shared_without_own_buffer(void);
 void test_ciot_iface_event_buf_alloc_once(void);
 void test_ciot_http_server_rebind_releases_previous_listener(void);
+void test_ciot_http_server_busy_core_answers_503(void);
+void test_ciot_http_server_rejected_keeps_connection_usable(void);
 
 // Core busy tests
 #if CIOT_CONFIG_DIRECT_MSG == 1
@@ -49,6 +74,12 @@ void test_ciot_pending_event_sync_ack_answers_request(void);
 void test_ciot_pending_event_sync_ack_answers_same_iface_request(void);
 void test_ciot_pending_event_other_iface_does_not_overwrite_ack(void);
 void test_ciot_pending_event_async_ack_does_not_block_core(void);
+#if CIOT_CONFIG_EVENT_SLOT == 1
+void test_ciot_event_slot_ack_does_not_make_core_busy(void);
+void test_ciot_event_slot_request_after_ack_is_taken(void);
+void test_ciot_event_slot_ack_kept_while_busy(void);
+void test_ciot_event_slot_in_use_takes_receiver(void);
+#endif
 
 // WiFi Multi tests
 void test_ciot_wifi_multi_new_with_injected_wifi(void);
@@ -101,6 +132,28 @@ int main(void)
     test_ciot_crypt();
     test_ciot_dfu_nrf();
 
+    // HTTP client integration tests
+    RUN_TEST(test_ciot_http_client_post_with_headers);
+    RUN_TEST(test_ciot_http_client_non_2xx_and_reuse);
+    RUN_TEST(test_ciot_http_client_truncation_and_reuse);
+    RUN_TEST(test_ciot_http_client_timeout_and_limits);
+    RUN_TEST(test_ciot_http_client_rejects_crlf_injection);
+    RUN_TEST(test_ciot_http_client_chunked_response);
+    RUN_TEST(test_ciot_http_client_chunked_overflow);
+    RUN_TEST(test_ciot_http_client_status_metadata_reset);
+    RUN_TEST(test_ciot_http_client_core_sync_commands_reply);
+    RUN_TEST(test_ciot_http_client_refused_is_connection);
+    RUN_TEST(test_ciot_http_client_dns_failure_is_connection);
+    RUN_TEST(test_ciot_http_client_drop_before_response_is_connection);
+    RUN_TEST(test_ciot_http_client_reset_before_response_is_connection);
+    RUN_TEST(test_ciot_http_client_short_body_keeps_status);
+    RUN_TEST(test_ciot_http_client_stalled_body_keeps_status);
+    RUN_TEST(test_ciot_http_client_503_is_done);
+    RUN_TEST(test_ciot_http_client_close_delimited_body_is_done);
+    RUN_TEST(test_ciot_http_client_close_delimited_stall_keeps_status);
+    RUN_TEST(test_ciot_http_client_partial_headers_have_no_status);
+    RUN_TEST(test_ciot_http_client_reset_during_upload_is_connection);
+
     // Queue regression tests
     RUN_TEST(test_ciot_queue_starting_discards_unexpected_event_and_continues);
     RUN_TEST(test_ciot_queue_custom_msg_handler_error_does_not_leave_dead_item);
@@ -110,6 +163,8 @@ int main(void)
     RUN_TEST(test_ciot_iface_event_buf_shared_without_own_buffer);
     RUN_TEST(test_ciot_iface_event_buf_alloc_once);
     RUN_TEST(test_ciot_http_server_rebind_releases_previous_listener);
+    RUN_TEST(test_ciot_http_server_busy_core_answers_503);
+    RUN_TEST(test_ciot_http_server_rejected_keeps_connection_usable);
 
     // Core busy tests
 #if CIOT_CONFIG_DIRECT_MSG == 1
@@ -131,6 +186,12 @@ int main(void)
     RUN_TEST(test_ciot_pending_event_sync_ack_answers_same_iface_request);
     RUN_TEST(test_ciot_pending_event_other_iface_does_not_overwrite_ack);
     RUN_TEST(test_ciot_pending_event_async_ack_does_not_block_core);
+#if CIOT_CONFIG_EVENT_SLOT == 1
+    RUN_TEST(test_ciot_event_slot_ack_does_not_make_core_busy);
+    RUN_TEST(test_ciot_event_slot_request_after_ack_is_taken);
+    RUN_TEST(test_ciot_event_slot_ack_kept_while_busy);
+    RUN_TEST(test_ciot_event_slot_in_use_takes_receiver);
+#endif
 
     // WiFi Multi tests
     RUN_TEST(test_ciot_wifi_multi_new_with_injected_wifi);

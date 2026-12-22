@@ -20,6 +20,43 @@ extern "C" {
 #include "ciot_types.h"
 #include "ciot_iface.h"
 
+/**
+ * @brief Optional network timeout of the ESP-IDF MQTT client, in milliseconds.
+ *
+ * Not defined by default: the library does not set `.network.timeout_ms`, so
+ * esp-mqtt's own default (10 s) applies. An application that needs another value
+ * defines it in its own project (for example in its ciot custom config). It must be > 0.
+ *
+ * Bounds every connect, read and write; the DNS lookup of the broker host is not
+ * covered (getaddrinfo uses the lwIP DNS timeouts). With a TLS broker it bounds the TCP connect
+ * and each wait for the broker during the handshake, not the whole handshake: esp-mqtt
+ * runs the handshake on a blocking socket, so the crypto time is not counted. Raise it
+ * if the broker can take longer than this to answer one handshake step.
+ *
+ * When the connection makes no progress, a publish blocks the caller for about 1-2x
+ * the timeout (waiting for the MQTT task, then its own write): up to about 20 s with
+ * the 10 s default. Keep the caller's task watchdog above that. The limit applies to
+ * each socket write, not to the whole publish: esp-mqtt keeps writing while each write
+ * sends some bytes, so on a slow link that is still alive a publish can take longer.
+ *
+ * On ESP-IDF a write that times out inside ciot_mqtt_client_publish() aborts the
+ * connection from the caller's task, with any timeout value: the MQTT_EVENT_DISCONNECTED
+ * handling and the CIoT event chain run on that task, not on the MQTT task. Callers need
+ * enough stack for it: on the PD gateway (ESP32-S3, app timeout 2000 ms) the publishing
+ * task peaked at 3.69 KB on this path (about 2.96 KB in normal use), which overflowed a
+ * 3584-byte stack.
+ *
+ * Memory after an abort: the socket is closed with unsent data, so lwIP keeps its PCB
+ * (FIN_WAIT_1) and the queued data, up to CONFIG_LWIP_TCP_SND_BUF_DEFAULT, until it
+ * stops retransmitting (CONFIG_LWIP_TCP_MAXRTX). Each abort also holds one of the
+ * CONFIG_LWIP_MAX_ACTIVE_TCP PCBs for that time; when they are all in use, lwIP frees
+ * the oldest FIN_WAIT_1 PCB for a new connection, so the limit on a link that drops
+ * faster than lwIP frees them is heap, not PCBs.
+ */
+#if defined(CIOT_CONFIG_MQTT_CLIENT_NETWORK_TIMEOUT_MS) && CIOT_CONFIG_MQTT_CLIENT_NETWORK_TIMEOUT_MS <= 0
+#error "CIOT_CONFIG_MQTT_CLIENT_NETWORK_TIMEOUT_MS must be > 0: ESP-IDF replaces 0 with its 10 s default (leave it undefined for that)"
+#endif
+
 typedef struct ciot_mqtt_client *ciot_mqtt_client_t;
 
 #define CIOT_MQTT_CLIENT_TOPIC_SIZE sizeof(((ciot_mqtt_client_topics_cfg_t*)0)->pub)

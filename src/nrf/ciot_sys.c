@@ -32,6 +32,9 @@
 #include "nrf_bootloader_info.h"
 #include "nrf_pwr_mgmt.h"
 #include "nrf_log_ctrl.h"
+#if defined(SOFTDEVICE_PRESENT)
+#include "nrf_sdh.h"
+#endif
 #include "ciot_sys.h"
 #include "ciot_timer.h"
 #include "ciot_err.h"
@@ -43,7 +46,25 @@ struct ciot_sys
     ciot_sys_base_t base;
 };
 
+// Placement of the reset counter: a RAM section the startup code does not zero and the
+// bootloader does not use. See the reset_count notes in ciot_sys.h.
+#ifndef CIOT_CONFIG_SYS_NOINIT_ATTR
+#define CIOT_CONFIG_SYS_NOINIT_ATTR __attribute__((section(".noinit")))
+#endif
+
+#define CIOT_SYS_RESET_COUNT_MAGIC 0x52435354UL
+
+typedef struct ciot_sys_noinit
+{
+    uint32_t magic;
+    uint32_t reset_count;
+} ciot_sys_noinit_t;
+
+// Not static, so it shows in the map file and can be located by a debugger.
+CIOT_CONFIG_SYS_NOINIT_ATTR ciot_sys_noinit_t ciot_sys_noinit;
+
 static uint32_t ciot_sys_free_memory(void);
+static void ciot_sys_read_reset(ciot_sys_base_t *base);
 
 ciot_sys_t ciot_sys_new(void *handle)
 {
@@ -53,9 +74,46 @@ ciot_sys_t ciot_sys_new(void *handle)
         return NULL;
     }
     ciot_sys_init(self);
+    // Here and not in ciot_sys_start: the SYS interface may be registered without a config, and
+    // then it is never started.
+    ciot_sys_read_reset(&self->base);
     // First value; ciot_sys_task refreshes it once per second.
     self->base.status.free_memory = ciot_sys_free_memory();
     return self;
+}
+
+// RESETREAS bits accumulate until cleared, so they are cleared after the read: each boot reports
+// only its own cause. Power-on and brownout leave the register at 0.
+static uint32_t ciot_sys_reset_reason_take(void)
+{
+    uint32_t reason = 0;
+#if defined(SOFTDEVICE_PRESENT)
+    if (nrf_sdh_is_enabled())
+    {
+        sd_power_reset_reason_get(&reason);
+        sd_power_reset_reason_clr(reason);
+        return reason;
+    }
+#endif
+    reason = NRF_POWER->RESETREAS;
+    NRF_POWER->RESETREAS = reason;
+    return reason;
+}
+
+// Counts every reset since power-on, including pin resets, so a recovery reset does not erase the
+// history of the ones before it. Restarts from 0 on power-on/brownout or when the magic is not there
+// (RAM never written, or overwritten by someone else).
+static void ciot_sys_read_reset(ciot_sys_base_t *base)
+{
+    uint32_t reason = ciot_sys_reset_reason_take();
+    if (reason == 0 || ciot_sys_noinit.magic != CIOT_SYS_RESET_COUNT_MAGIC)
+    {
+        ciot_sys_noinit.magic = CIOT_SYS_RESET_COUNT_MAGIC;
+        ciot_sys_noinit.reset_count = 0;
+    }
+    ciot_sys_noinit.reset_count++;
+    base->status.reset_reason = reason;
+    base->status.reset_count = ciot_sys_noinit.reset_count;
 }
 
 ciot_err_t ciot_sys_start(ciot_sys_t self, ciot_sys_cfg_t *cfg)
