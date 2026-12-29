@@ -20,6 +20,8 @@ void test_ciot_starter();
 void test_ciot_crypt();
 void test_ciot_dfu_nrf();
 
+void test_ciot_sys_info_identifies_build(void);
+
 // HTTP client integration tests
 void test_ciot_http_client_post_with_headers(void);
 void test_ciot_http_client_non_2xx_and_reuse(void);
@@ -131,6 +133,7 @@ int main(void)
     test_ciot_starter();
     test_ciot_crypt();
     test_ciot_dfu_nrf();
+    RUN_TEST(test_ciot_sys_info_identifies_build);
 
     // HTTP client integration tests
     RUN_TEST(test_ciot_http_client_post_with_headers);

@@ -74,6 +74,9 @@ ciot_sys_t ciot_sys_new(void *handle)
         return NULL;
     }
     ciot_sys_init(self);
+    const uint32_t device_id[] = {NRF_FICR->DEVICEID[0], NRF_FICR->DEVICEID[1]};
+    memcpy(self->base.info.device_id.bytes, device_id, sizeof(device_id));
+    self->base.info.device_id.size = sizeof(device_id);
     // Here and not in ciot_sys_start: the SYS interface may be registered without a config, and
     // then it is never started.
     ciot_sys_read_reset(&self->base);

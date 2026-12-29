@@ -2,6 +2,13 @@
 
 ### Changes
 
+**SYS info: build and device identifiers (#150):**
+
+* New `build_id` and `device_id` fields in the SYS info, so a client can confirm which build is running and tell two equal boards apart. Older clients ignore them, and an empty field is not sent. They need the matching `ciot_protos` change (`src/protos/ciot/proto/v2/sys.pb.*`, `scripts/ciot/proto/v2/sys_pb2.py`).
+* `build_id` comes from the optional `CIOT_CONFIG_BUILD_ID`. The CMake projects and the nRF makefile set it from `CIOT_BUILD_ID` (`common/Common.cmake`, `examples/nrf/pca10040/armgcc/Makefile`).
+* `device_id` is the base MAC address on ESP32 and ESP8266, `DEVICEID` on nRF52, and empty on Windows and Linux (`src/*/ciot_sys.c`).
+* `ciot_sys_get_info` returns the same content as an info request; before, it left `has_features` unset (`src/common/ciot_sys_base.c`).
+
 **Testbench firmware for automated tests (#149):**
 
 * New `examples/testbench` for Windows, Linux, ESP32, ESP32-S3 and nRF52 PCA10040. It registers the interfaces of the target, starts only the UART behind the USB connection (a local HTTP server on Windows and Linux), and leaves every other configuration to the CIOT API (`docs/testbench.md`). ESP8266 is not included: its UART driver is not implemented.

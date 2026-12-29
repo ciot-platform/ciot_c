@@ -67,6 +67,7 @@ typedef struct ciot_sys_features {
     bool dfu; /* Device Firmware Update support. */
 } ciot_sys_features_t;
 
+typedef PB_BYTES_ARRAY_T(8) ciot_sys_info_device_id_t;
 /* Message representing system information. */
 typedef struct ciot_sys_info {
     pb_byte_t app_ver[4]; /* Application version. */
@@ -74,6 +75,8 @@ typedef struct ciot_sys_info {
     ciot_sys_hw_t hw_type; /* Hardware type. */
     bool has_features;
     ciot_sys_features_t features; /* System features. */
+    char build_id[24]; /* Build that produced the running firmware. Empty when the build did not set it. */
+    ciot_sys_info_device_id_t device_id; /* Factory identifier of the chip. Empty when the platform has none. */
 } ciot_sys_info_t;
 
 /* Message representing system status. */
@@ -143,14 +146,14 @@ extern "C" {
 #define CIOT_SYS_STOP_INIT_DEFAULT               {0}
 #define CIOT_SYS_CFG_INIT_DEFAULT                {0}
 #define CIOT_SYS_FEATURES_INIT_DEFAULT           {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
-#define CIOT_SYS_INFO_INIT_DEFAULT               {{0}, "", _CIOT_SYS_HW_MIN, false, CIOT_SYS_FEATURES_INIT_DEFAULT}
+#define CIOT_SYS_INFO_INIT_DEFAULT               {{0}, "", _CIOT_SYS_HW_MIN, false, CIOT_SYS_FEATURES_INIT_DEFAULT, "", {0, {0}}}
 #define CIOT_SYS_STATUS_INIT_DEFAULT             {0, 0, 0, 0}
 #define CIOT_SYS_REQ_INIT_DEFAULT                {0, {_CIOT_SYS_REQ_CMD_MIN}}
 #define CIOT_SYS_DATA_INIT_DEFAULT               {0, {CIOT_SYS_STOP_INIT_DEFAULT}}
 #define CIOT_SYS_STOP_INIT_ZERO                  {0}
 #define CIOT_SYS_CFG_INIT_ZERO                   {0}
 #define CIOT_SYS_FEATURES_INIT_ZERO              {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
-#define CIOT_SYS_INFO_INIT_ZERO                  {{0}, "", _CIOT_SYS_HW_MIN, false, CIOT_SYS_FEATURES_INIT_ZERO}
+#define CIOT_SYS_INFO_INIT_ZERO                  {{0}, "", _CIOT_SYS_HW_MIN, false, CIOT_SYS_FEATURES_INIT_ZERO, "", {0, {0}}}
 #define CIOT_SYS_STATUS_INIT_ZERO                {0, 0, 0, 0}
 #define CIOT_SYS_REQ_INIT_ZERO                   {0, {_CIOT_SYS_REQ_CMD_MIN}}
 #define CIOT_SYS_DATA_INIT_ZERO                  {0, {CIOT_SYS_STOP_INIT_ZERO}}
@@ -183,6 +186,8 @@ extern "C" {
 #define CIOT_SYS_INFO_HW_NAME_TAG                2
 #define CIOT_SYS_INFO_HW_TYPE_TAG                3
 #define CIOT_SYS_INFO_FEATURES_TAG               4
+#define CIOT_SYS_INFO_BUILD_ID_TAG               5
+#define CIOT_SYS_INFO_DEVICE_ID_TAG              6
 #define CIOT_SYS_STATUS_RESET_REASON_TAG         1
 #define CIOT_SYS_STATUS_RESET_COUNT_TAG          2
 #define CIOT_SYS_STATUS_FREE_MEMORY_TAG          3
@@ -236,7 +241,9 @@ X(a, STATIC,   SINGULAR, BOOL,     dfu,              23)
 X(a, STATIC,   SINGULAR, FIXED_LENGTH_BYTES, app_ver,           1) \
 X(a, STATIC,   SINGULAR, STRING,   hw_name,           2) \
 X(a, STATIC,   SINGULAR, UENUM,    hw_type,           3) \
-X(a, STATIC,   OPTIONAL, MESSAGE,  features,          4)
+X(a, STATIC,   OPTIONAL, MESSAGE,  features,          4) \
+X(a, STATIC,   SINGULAR, STRING,   build_id,          5) \
+X(a, STATIC,   SINGULAR, BYTES,    device_id,         6)
 #define CIOT_SYS_INFO_CALLBACK NULL
 #define CIOT_SYS_INFO_DEFAULT NULL
 #define ciot_sys_info_t_features_MSGTYPE ciot_sys_features_t
@@ -288,9 +295,9 @@ extern const pb_msgdesc_t ciot_sys_data_t_msg;
 /* Maximum encoded size of messages (where known) */
 #define CIOT_CIOT_PROTO_V2_SYS_PB_H_MAX_SIZE     CIOT_SYS_DATA_SIZE
 #define CIOT_SYS_CFG_SIZE                        0
-#define CIOT_SYS_DATA_SIZE                       83
+#define CIOT_SYS_DATA_SIZE                       118
 #define CIOT_SYS_FEATURES_SIZE                   54
-#define CIOT_SYS_INFO_SIZE                       81
+#define CIOT_SYS_INFO_SIZE                       116
 #define CIOT_SYS_REQ_SIZE                        2
 #define CIOT_SYS_STATUS_SIZE                     24
 #define CIOT_SYS_STOP_SIZE                       0

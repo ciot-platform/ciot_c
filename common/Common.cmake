@@ -1,5 +1,10 @@
 get_filename_component(CIOT_DIR "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 
+# Optional, reported in the SYS info: cmake -DCIOT_BUILD_ID=<id>
+if(CIOT_BUILD_ID)
+    add_compile_definitions(CIOT_CONFIG_BUILD_ID=${CIOT_BUILD_ID})
+endif()
+
 set(CIOT_INCLUDE_DIRS
     ${CIOT_DIR}/include
     ${CIOT_DIR}/src/protos

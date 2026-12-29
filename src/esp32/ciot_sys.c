@@ -14,6 +14,7 @@
 #if CIOT_CONFIG_FEATURE_SYS == 1 && defined(CIOT_PLATFORM_ESP32)
 
 #include "ciot_sys.h"
+#include "esp_mac.h"
 #include "esp_system.h"
 #include "ciot_sys.h"
 #include "ciot_timer.h"
@@ -43,6 +44,10 @@ ciot_sys_t ciot_sys_new(void *handle)
     ciot_sys_t self = calloc(1, sizeof(struct ciot_sys));
     self->event_group = xEventGroupCreate();
     ciot_sys_init(self);
+    if (esp_efuse_mac_get_default(self->base.info.device_id.bytes) == ESP_OK)
+    {
+        self->base.info.device_id.size = 6;
+    }
     return self;
 }
 

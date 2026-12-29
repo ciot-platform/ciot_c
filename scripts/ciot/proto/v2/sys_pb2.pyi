@@ -225,12 +225,18 @@ class SysInfo(google.protobuf.message.Message):
     HW_NAME_FIELD_NUMBER: builtins.int
     HW_TYPE_FIELD_NUMBER: builtins.int
     FEATURES_FIELD_NUMBER: builtins.int
+    BUILD_ID_FIELD_NUMBER: builtins.int
+    DEVICE_ID_FIELD_NUMBER: builtins.int
     app_ver: builtins.bytes
     """Application version."""
     hw_name: builtins.str
     """Hardware name."""
     hw_type: global___SysHw.ValueType
     """Hardware type."""
+    build_id: builtins.str
+    """Build that produced the running firmware. Empty when the build did not set it."""
+    device_id: builtins.bytes
+    """Factory identifier of the chip. Empty when the platform has none."""
     @property
     def features(self) -> global___SysFeatures:
         """System features."""
@@ -242,9 +248,11 @@ class SysInfo(google.protobuf.message.Message):
         hw_name: builtins.str = ...,
         hw_type: global___SysHw.ValueType = ...,
         features: global___SysFeatures | None = ...,
+        build_id: builtins.str = ...,
+        device_id: builtins.bytes = ...,
     ) -> None: ...
     def HasField(self, field_name: typing.Literal["features", b"features"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing.Literal["app_ver", b"app_ver", "features", b"features", "hw_name", b"hw_name", "hw_type", b"hw_type"]) -> None: ...
+    def ClearField(self, field_name: typing.Literal["app_ver", b"app_ver", "build_id", b"build_id", "device_id", b"device_id", "features", b"features", "hw_name", b"hw_name", "hw_type", b"hw_type"]) -> None: ...
 
 global___SysInfo = SysInfo
 
