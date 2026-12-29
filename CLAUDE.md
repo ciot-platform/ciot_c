@@ -27,6 +27,11 @@ O corpo do release é o `changes.md` inteiro.
 - **Depois de um release stable, reinicie o `changes.md`** no primeiro PR do novo ciclo, deixando só as mudanças posteriores ao stable. O pipeline não limpa o arquivo. Se ele ainda tiver as notas do ciclo anterior, o novo alpha é publicado com notas erradas.
 - **Não reaproveite uma tag que já existe.** O pipeline falha se a tag já estiver criada em outro commit.
 - **Mantenha cada PR focado.** Não inclua alterações locais que não fazem parte do escopo; confira o `git status` antes de commitar.
+- **Antes de cada promoção estável, revise a `ciot_kb`.** Compare o `changes.md` e o diff `release`→`main` com o índice de implementação da KB, docs de interface, fluxos de trabalho, habilidades e matriz de capacidade.
+  - Atualize a documentação e exemplos factuais quando APIs públicas, campos protobuf, opções de configuração, erros, valores de status, eventos terminais, suporte a plataformas ou fluxos de trabalho mudarem.
+  - Se nenhuma atualização da KB for necessária, registre a revisão e a justificativa na issue de promoção estável; nunca promova sem um resultado de revisão explícito.
+  - Marque comportamentos não suportados ou desativados por recurso de forma honesta e não adicione conhecimento, credenciais, produtos ou endpoints específicos do Prodaq.
+  - O conjunto de testes da KB deve passar após quaisquer alterações na KB.
 
 ## Convenções de commit
 Use Conventional Commits com escopo, por exemplo:

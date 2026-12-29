@@ -37,16 +37,20 @@ The `Release` job runs only on push and only after `Required checks / all` passe
 * A tag that already exists on another commit fails the job: bump `CIOT_VER`.
 * A rerun on the same commit reuses the tag and creates the release only if it is missing.
 
-## Branch ruleset
+## Branch rulesets
 
-`develop`, `release` and `main` must have a ruleset that:
+The shared `Protected branches` ruleset applies to `develop`, `release`, and `main`:
 
 * requires a pull request (0 approvals while the repository has a single maintainer; raise it to 1 when there is a second reviewer);
-* requires the status check `Required checks / all`;
-* blocks direct pushes, force pushes and deletion;
+* blocks direct pushes, force pushes, deletion, and non-fast-forward updates;
+* allows merge, squash, or rebase methods;
 * has no bypass actors, so it also applies to administrators.
 
-A second ruleset requires the branch to be up to date before merge on `develop` only. Each promotion PR leaves a merge commit on `release` or `main` that its source branch lacks, so there the rule would block every following promotion.
+The `Protected release checks` ruleset applies only to `release` and `main` and requires the status check `Required checks / all` before merge.
+
+`develop` does not require `Required checks / all`. This allows documentation-only or process-only PRs to merge when no executable validation is necessary. The CI workflow can still report validation for PRs that contain executable changes.
+
+The previous `develop up to date` ruleset was removed because strict status/up-to-date requirements can block documentation-only PRs and promotion merge commits, while not providing executable-change path filtering.
 
 ## Hotfixes on `main`
 
