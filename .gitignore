@@ -5,3 +5,4 @@
 deprecated
 bkp
 __pycache__
+/examples/common/wifi_settings.local.h

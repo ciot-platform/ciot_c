@@ -13,6 +13,7 @@
 #define __TARGET_ESP32__H__
 
 #include "driver/uart.h"
+#include "../../common/wifi_settings.h"
 
 /**
  * @brief RS485 interface configuration
@@ -45,7 +46,7 @@
  * @brief WiFi station configuration, needed to reach the Modbus TCP server
  *
  */
-#define TARGET_WIFI_STA_SSID "CIOT ESP32 AP"     ///< WiFi network to join
-#define TARGET_WIFI_STA_PASSWORD "admin123"      ///< WiFi network password
+#define TARGET_WIFI_STA_SSID EXAMPLE_WIFI_STA_SSID         ///< WiFi network to join
+#define TARGET_WIFI_STA_PASSWORD EXAMPLE_WIFI_STA_PASSWORD ///< WiFi network password
 
 #endif  //!__TARGET_ESP32__H__

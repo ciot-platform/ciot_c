@@ -14,6 +14,7 @@
 #include "main.h"
 #include "ciot_storage_nvs.h"
 #include "ciot_timer.h"
+#include "../../common/wifi_settings.h"
 
 #define REGS_COUNT 32
 #define SERVER_ADDR 1
@@ -54,17 +55,14 @@ ciot_msg_data_t mbus_client_cfg = {
 
 #if defined(CIOT_PLATFORM_ESP32)
 
-#define WIFI_STA_SSID "CIOT ESP32 AP"
-#define WIFI_STA_PASSWORD "admin123"
-
 ciot_msg_data_t wifi_sta_cfg = {
     .which_type = CIOT_MSG_DATA_WIFI_TAG,
     .wifi = {
         .which_type = CIOT_WIFI_DATA_CONFIG_TAG,
         .config = {
             .type = CIOT_WIFI_TYPE_STA,
-            .ssid = WIFI_STA_SSID,
-            .password = WIFI_STA_PASSWORD,
+            .ssid = EXAMPLE_WIFI_STA_SSID,
+            .password = EXAMPLE_WIFI_STA_PASSWORD,
         },
     },
 };
