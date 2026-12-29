@@ -1,4 +1,8 @@
-include ../../../../common/common.mk
+# examples/testbench/nrf builds its own main.c and ciot_custom_config.h with this file
+EXAMPLE_DIR ?= ../..
+APP_DIR ?= $(EXAMPLE_DIR)
+
+include $(EXAMPLE_DIR)/../../common/common.mk
 
 PROJECT_NAME     := ciot_nrf_example
 TARGETS          := pca10040
@@ -7,7 +11,7 @@ OUTPUT_DIRECTORY := _build
 SDK_ROOT := $(NRF_SDK_17)
 
 $(OUTPUT_DIRECTORY)/pca10040.out: \
-  LINKER_SCRIPT  := pca10040.ld
+  LINKER_SCRIPT  := $(EXAMPLE_DIR)/pca10040/armgcc/pca10040.ld
 
 SRC_FILES += $(wildcard $(PROJ_DIR)/src/*.c)
 SRC_FILES += $(wildcard $(CIOT_DIR)/src/protos/ciot/proto/v2/*.c)
@@ -26,7 +30,7 @@ INC_FOLDERS += $(HG_PCM_INC_FOLDERS)
 
 # Source files common to all targets
 SRC_FILES += \
-  ../../main.c  \
+  $(APP_DIR)/main.c  \
   $(SDK_ROOT)/modules/nrfx/mdk/gcc_startup_nrf52.S \
   $(SDK_ROOT)/components/libraries/log/src/nrf_log_backend_rtt.c \
   $(SDK_ROOT)/components/libraries/log/src/nrf_log_backend_serial.c \
@@ -88,7 +92,7 @@ SRC_FILES += \
 
 # Include folders common to all targets
 INC_FOLDERS += \
-  ../../ \
+  $(APP_DIR)/ \
   $(SDK_ROOT)/components/nfc/ndef/generic/message \
   $(SDK_ROOT)/components/nfc/t2t_lib \
   $(SDK_ROOT)/components/nfc/t4t_parser/hl_detection_procedure \
@@ -160,7 +164,7 @@ INC_FOLDERS += \
   $(SDK_ROOT)/components/libraries/crc16 \
   $(SDK_ROOT)/components/nfc/t4t_parser/apdu \
   $(SDK_ROOT)/components/libraries/util \
-  ../config \
+  $(EXAMPLE_DIR)/pca10040/config \
   $(SDK_ROOT)/components/libraries/usbd/class/cdc \
   $(SDK_ROOT)/components/libraries/csense \
   $(SDK_ROOT)/components/libraries/balloc \
@@ -327,7 +331,7 @@ flash_softdevice:
 erase:
 	nrfjprog -f nrf52 --eraseall
 
-SDK_CONFIG_FILE := ../config/sdk_config.h
+SDK_CONFIG_FILE := $(EXAMPLE_DIR)/pca10040/config/sdk_config.h
 CMSIS_CONFIG_TOOL := $(SDK_ROOT)/external_tools/cmsisconfig/CMSIS_Configuration_Wizard.jar
 sdk_config:
 	java -jar $(CMSIS_CONFIG_TOOL) $(SDK_CONFIG_FILE)

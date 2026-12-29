@@ -105,6 +105,15 @@ jobs:
           docker run --rm -v "$GITHUB_WORKSPACE:/work" -w /work/ciot_c/examples/esp32 \
             -e IDF_GIT_SAFE_DIR='*' "$IDF_IMAGE" idf.py build 2>&1 | tee logs/build.log
 
+      - name: Build testbench
+        run: |
+          for target in esp32 esp32s3; do
+            docker run --rm -v "$GITHUB_WORKSPACE:/work" -w /work/ciot_c/examples/testbench/esp32 \
+              -e IDF_GIT_SAFE_DIR='*' "$IDF_IMAGE" \
+              idf.py -B "build/$target" -D SDKCONFIG="build/$target/sdkconfig" -D IDF_TARGET="$target" build \
+              2>&1 | tee "logs/testbench-$target.log"
+          done
+
       - name: Upload logs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -211,12 +220,14 @@ jobs:
 
       - name: Build
         # not make -C: its "Entering directory" lines end up in the SDK's object list
-        working-directory: ciot_c/examples/nrf/pca10040/armgcc
         run: |
-          make -j4 \
-            CIOT_PATH="$GITHUB_WORKSPACE" NRF_PATH="$GITHUB_WORKSPACE" \
-            GNU_INSTALL_ROOT="$GITHUB_WORKSPACE/gcc-arm-none-eabi-10.3-2021.10/bin/" \
-            GNU_VERSION=10.3.1 GNU_PREFIX=arm-none-eabi 2>&1 | tee "$GITHUB_WORKSPACE/logs/build.log"
+          for example in nrf testbench/nrf; do
+            cd "$GITHUB_WORKSPACE/ciot_c/examples/$example/pca10040/armgcc"
+            make -j4 \
+              CIOT_PATH="$GITHUB_WORKSPACE" NRF_PATH="$GITHUB_WORKSPACE" \
+              GNU_INSTALL_ROOT="$GITHUB_WORKSPACE/gcc-arm-none-eabi-10.3-2021.10/bin/" \
+              GNU_VERSION=10.3.1 GNU_PREFIX=arm-none-eabi 2>&1 | tee -a "$GITHUB_WORKSPACE/logs/build.log"
+          done
 
       - name: Upload logs
         if: failure()

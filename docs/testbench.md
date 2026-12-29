@@ -1,0 +1,46 @@
+# Testbench firmware
+
+`examples/testbench` is the firmware for automated tests. It registers the CIOT interfaces the target supports and leaves their configuration to the CIOT API, so one image serves every test. Do not use it as a base for a product: its API has no authentication and it accepts OTA images over plain HTTP.
+
+## Targets
+
+| Target | Project folder | Interfaces besides Core, SYS, UART and GPIO |
+|---|---|---|
+| Windows, Linux | `examples/testbench/host` | Wi-Fi station, HTTP server and client, MQTT client, NTP, socket, Modbus server |
+| ESP32 | `examples/testbench/esp32` | the same, plus Wi-Fi access point, OTA and Ethernet |
+| ESP32-S3 | `examples/testbench/esp32` | the same as ESP32, without Ethernet |
+| nRF52 PCA10040 | `examples/testbench/nrf` | BLE, BLE scanner, BLE advertiser |
+
+* ESP8266 has no testbench yet: its UART driver is not implemented (`src/esp8266/ciot_uart.c`).
+* On Windows and Linux the Wi-Fi station and GPIO interfaces do not control hardware.
+* The Ethernet pins and PHY are the defaults of `src/esp32/ciot_eth.c`.
+
+Interface IDs differ between targets. Read the interface list in the Core info and find each interface by its type.
+
+## What starts by itself
+
+| Target | Started at boot | How to reach it |
+|---|---|---|
+| Boards | UART 0, 115200 baud | the USB connection of the board |
+| Windows, Linux | HTTP server | `http://127.0.0.1:5050/v1/device` |
+
+Everything else waits for a configuration sent through the API. A saved configuration is loaded at the next boot, from the NVS on ESP32 and from the current folder on Windows and Linux. nRF52 does not save configurations.
+
+On ESP32-S3 boards with two USB connectors, use the one marked UART. The native USB port does not carry CIOT messages.
+
+## Logs
+
+Logs and CIOT frames share the UART. On ESP32 each log line goes through the UART driver in one write, so it cannot split a frame; lines longer than 255 characters are cut. On nRF52 the logs are sent as CIOT messages.
+
+Do not capture the output of the Windows or Linux program in a pipe that nobody reads: when the pipe is full, the program stops at its next log line.
+
+## Build
+
+| Target | Command, from the project folder |
+|---|---|
+| Windows (MinGW) | `cmake -S . -B build -G "MinGW Makefiles"`, then `cmake --build build` |
+| Linux | `cmake -S . -B build`, then `cmake --build build` |
+| ESP32, ESP32-S3 | `idf.py set-target esp32` (or `esp32s3`), then `idf.py build` |
+| nRF52 PCA10040 | in `pca10040/armgcc`: `make`, with the variables used in `.github/workflows/pipeline.yml` |
+
+The nRF52 build reuses the makefile, `sdk_config.h` and linker script of `examples/nrf`.

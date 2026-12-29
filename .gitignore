@@ -6,3 +6,5 @@ deprecated
 bkp
 __pycache__
 /examples/common/wifi_settings.local.h
+/examples/testbench/esp32/sdkconfig
+/examples/testbench/esp32/sdkconfig.old
