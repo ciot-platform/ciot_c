@@ -61,6 +61,7 @@ ciot_msg_data_t wifi_sta_cfg = {
         .which_type = CIOT_WIFI_DATA_CONFIG_TAG,
         .config = {
             .type = CIOT_WIFI_TYPE_STA,
+            .disabled = EXAMPLE_WIFI_STA_DISABLED,
             .ssid = EXAMPLE_WIFI_STA_SSID,
             .password = EXAMPLE_WIFI_STA_PASSWORD,
         },
