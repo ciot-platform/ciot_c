@@ -1,0 +1,11 @@
+menu "CIOT testbench"
+
+    config TESTBENCH_NETWORK_AT_BOOT
+        bool "Join the Wi-Fi network and start the HTTP server at boot"
+        default n
+        help
+            For boards whose UART 0 is not reachable. The network comes from
+            examples/common/wifi_settings.local.h, so the image contains its password,
+            and anyone on that network can use the API without authentication.
+
+endmenu
