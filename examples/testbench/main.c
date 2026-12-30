@@ -4,7 +4,8 @@
  * configuration to the CIOT API.
  *
  * On the boards only the UART behind the USB connection starts, and on a computer only a local HTTP
- * server. See docs/testbench.md.
+ * server. An ESP32 build option also starts the Wi-Fi station and the HTTP server. See
+ * docs/testbench.md.
  */
 
 #include "ciot.h"
@@ -41,6 +42,10 @@
 #include "nrf_uart.h"
 #else
 #include "ciot_storage_fs.h"
+#endif
+
+#if CONFIG_TESTBENCH_NETWORK_AT_BOOT
+#include "../common/wifi_settings.h"
 #endif
 
 #define FRAME_OVERHEAD 4
@@ -102,7 +107,24 @@ static ciot_msg_data_t uart_cfg = {
         },
     },
 };
-#else
+#endif
+
+#if CONFIG_TESTBENCH_NETWORK_AT_BOOT
+static ciot_msg_data_t wifi_sta_cfg = {
+    .which_type = CIOT_MSG_DATA_WIFI_TAG,
+    .wifi = {
+        .which_type = CIOT_WIFI_DATA_CONFIG_TAG,
+        .config = {
+            .type = CIOT_WIFI_TYPE_STA,
+            .disabled = EXAMPLE_WIFI_STA_DISABLED,
+            .ssid = EXAMPLE_WIFI_STA_SSID,
+            .password = EXAMPLE_WIFI_STA_PASSWORD,
+        },
+    },
+};
+#endif
+
+#if CONFIG_TESTBENCH_NETWORK_AT_BOOT || !(TESTBENCH_ESP32 || defined(CIOT_PLATFORM_NRF))
 static ciot_msg_data_t http_server_cfg = {
     .which_type = CIOT_MSG_DATA_HTTP_SERVER_TAG,
     .http_server = {
@@ -175,7 +197,7 @@ static void add_ble_ifaces(void)
 }
 #endif
 
-#if TESTBENCH_ESP32
+#if TESTBENCH_ESP32 && !CONFIG_TESTBENCH_NETWORK_AT_BOOT
 // The console writes straight to the UART FIFO and could cut a CIOT frame in half. Each write to the
 // UART driver goes out whole, so every log line is handed to it in a single write. The start character
 // of a frame is replaced, so a receiver does not take log text for a frame. The panic handler does not
@@ -209,7 +231,10 @@ static void start(void)
     ciot_storage_t storage = NULL;
 
 #if TESTBENCH_ESP32
+#if !CONFIG_TESTBENCH_NETWORK_AT_BOOT
+    // With the network, the log stays on the console, which also reaches the native USB port.
     esp_log_set_vprintf(write_log);
+#endif
     storage = ciot_storage_nvs_new();
 #elif defined(CIOT_PLATFORM_NRF)
     ciot_timer_start(&(ciot_timer_cfg_t){ 0 });
@@ -242,6 +267,10 @@ static void start(void)
 #if TESTBENCH_ESP32 || defined(CIOT_PLATFORM_NRF)
     cfgs[IFACE_UART] = &uart_cfg;
 #else
+    cfgs[IFACE_HTTP_SERVER] = &http_server_cfg;
+#endif
+#if CONFIG_TESTBENCH_NETWORK_AT_BOOT
+    cfgs[IFACE_WIFI_STA] = &wifi_sta_cfg;
     cfgs[IFACE_HTTP_SERVER] = &http_server_cfg;
 #endif
 

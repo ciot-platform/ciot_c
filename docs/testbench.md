@@ -27,7 +27,19 @@ Interface IDs differ between targets. Read the interface list in the Core info a
 
 Everything else waits for a configuration sent through the API. A saved configuration is loaded at the next boot, from the NVS on ESP32 and from the current folder on Windows and Linux. nRF52 does not save configurations.
 
-On ESP32-S3 boards with two USB connectors, use the one marked UART. The native USB port does not carry CIOT messages.
+On ESP32-S3 boards with two USB connectors, use the one marked UART. The native USB port does not carry CIOT messages. If it is the only connection, use the network build below.
+
+### Boards reached over Wi-Fi
+
+`examples/testbench/esp32/sdkconfig.network` turns on `CONFIG_TESTBENCH_NETWORK_AT_BOOT`: the board also joins the network of `examples/common/wifi_settings.local.h` ([examples](examples.md)) and starts the HTTP server on port 5050, route `/v1/device`. From `examples/testbench/esp32`:
+
+```text
+idf.py -B build/network -D SDKCONFIG=build/network/sdkconfig -D SDKCONFIG_DEFAULTS=sdkconfig.network -D IDF_TARGET=esp32s3 build
+```
+
+* The log shows the address of the board, also on the native USB port. In this build a log line can split a CIOT frame on UART 0, so use the HTTP server.
+* The image contains the network password, and anyone on that network can use the API. Do not share the image, and use a test network.
+* A configuration saved in the board wins over the compiled one.
 
 ## Logs
 

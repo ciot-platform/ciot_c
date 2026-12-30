@@ -113,6 +113,10 @@ jobs:
               idf.py -B "build/$target" -D SDKCONFIG="build/$target/sdkconfig" -D IDF_TARGET="$target" build \
               2>&1 | tee "logs/testbench-$target.log"
           done
+          docker run --rm -v "$GITHUB_WORKSPACE:/work" -w /work/ciot_c/examples/testbench/esp32 \
+            -e IDF_GIT_SAFE_DIR='*' "$IDF_IMAGE" \
+            idf.py -B build/network -D SDKCONFIG=build/network/sdkconfig -D SDKCONFIG_DEFAULTS=sdkconfig.network \
+            -D IDF_TARGET=esp32s3 build 2>&1 | tee logs/testbench-network.log
 
       - name: Upload logs
         if: failure()

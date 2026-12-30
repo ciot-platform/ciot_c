@@ -13,6 +13,7 @@
 
 * New `examples/testbench` for Windows, Linux, ESP32, ESP32-S3 and nRF52 PCA10040. It registers the interfaces of the target, starts only the UART behind the USB connection (a local HTTP server on Windows and Linux), and leaves every other configuration to the CIOT API (`docs/testbench.md`). ESP8266 is not included: its UART driver is not implemented.
 * On ESP32 the log lines go through the UART driver, so they do not split the CIOT frames sent on the same UART (`examples/testbench/main.c`).
+* ESP32 and ESP32-S3: the optional `sdkconfig.network` build joins the Wi-Fi network and starts the HTTP server at boot, for boards whose UART 0 is not reachable. The default build does not change (`examples/testbench/esp32`, `examples/testbench/main.c`, `docs/testbench.md`, `.github/workflows/pipeline.yml`).
 * The interface logger cuts a tag or message that does not fit in the log message. A tag of 16 characters or more wrote past its field (`src/common/ciot_logger.c`).
 * The nRF makefile accepts `EXAMPLE_DIR` and `APP_DIR`, so another example can reuse it. Its own build does not change (`examples/nrf/pca10040/armgcc/Makefile`).
 * The pipeline builds the testbench for every target it supports (`.github/workflows/pipeline.yml`, `docs/ci.md`).
