@@ -584,6 +584,36 @@ void test_ciot_pending_event_other_iface_does_not_overwrite_ack(void)
     busy_test_cleanup();
 }
 
+// Without an application handler, an event that is only for the application does not replace the ack
+// that waits for the next ciot_task (e.g. MQTT SUBSCRIBED right after STARTED), so the requester gets
+// its answer.
+static void check_app_event_keeps_ack(ciot_event_type_t type, uint32_t id)
+{
+    busy_test_setup();
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_iface_set_event_handler(&g_ciot->iface, NULL, NULL));
+
+    send_ack_iface_request(id);
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_task(g_ciot));
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_iface_send_event_type(&g_ack_iface, CIOT_EVENT_TYPE_STARTED));
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_iface_send_event_type(&g_ack_iface, type));
+
+    TEST_ASSERT_EQUAL(CIOT_EVENT_TYPE_STARTED, g_ciot->receiver.event.type);
+    TEST_ASSERT_EQUAL(0, g_busy_calls);
+
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_task(g_ciot));
+    TEST_ASSERT_EQUAL(CIOT_STATE_STARTED, g_ciot->status.state);
+    assert_ack_response_sent(id);
+
+    busy_test_cleanup();
+}
+
+void test_ciot_app_events_without_handler_keep_pending_ack(void)
+{
+    check_app_event_keeps_ack(CIOT_EVENT_TYPE_INTERNAL, 204);
+    check_app_event_keeps_ack(CIOT_EVENT_TYPE_DATA, 205);
+    check_app_event_keeps_ack(CIOT_EVENT_TYPE_CUSTOM, 206);
+}
+
 // The ack comes later: the core does not wait for it. It is back to STARTED and takes other
 // requests while the request is pending on the iface, and the late ack still answers it.
 void test_ciot_pending_event_async_ack_does_not_block_core(void)
