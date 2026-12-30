@@ -2,6 +2,10 @@
 
 ### Changes
 
+**Core: an MQTT configuration request is always answered without an application handler (#169):**
+
+* When the application sets no event handler on the Core, `INTERNAL`, `DATA` and `CUSTOM` (without proxy) events now end at the Core. Before, they took the receiver, and one that arrived before the next `ciot_task()` replaced the event that answers a pending request: the requester of an MQTT configuration got no answer when `SUBSCRIBED` came right after `STARTED`. Applications with a handler are not affected (`src/core/ciot.c`, `tests/common/ciot_busy_test.c`).
+
 **SYS info: build and device identifiers (#150):**
 
 * New `build_id` and `device_id` fields in the SYS info, so a client can confirm which build is running and tell two equal boards apart. Older clients ignore them, and an empty field is not sent. They need the matching `ciot_protos` change (`src/protos/ciot/proto/v2/sys.pb.*`, `scripts/ciot/proto/v2/sys_pb2.py`).

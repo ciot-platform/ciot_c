@@ -76,6 +76,7 @@ void test_ciot_pending_event_sync_ack_answers_request(void);
 void test_ciot_pending_event_sync_ack_answers_same_iface_request(void);
 void test_ciot_pending_event_other_iface_does_not_overwrite_ack(void);
 void test_ciot_pending_event_async_ack_does_not_block_core(void);
+void test_ciot_app_events_without_handler_keep_pending_ack(void);
 #if CIOT_CONFIG_EVENT_SLOT == 1
 void test_ciot_event_slot_ack_does_not_make_core_busy(void);
 void test_ciot_event_slot_request_after_ack_is_taken(void);
@@ -189,6 +190,7 @@ int main(void)
     RUN_TEST(test_ciot_pending_event_sync_ack_answers_same_iface_request);
     RUN_TEST(test_ciot_pending_event_other_iface_does_not_overwrite_ack);
     RUN_TEST(test_ciot_pending_event_async_ack_does_not_block_core);
+    RUN_TEST(test_ciot_app_events_without_handler_keep_pending_ack);
 #if CIOT_CONFIG_EVENT_SLOT == 1
     RUN_TEST(test_ciot_event_slot_ack_does_not_make_core_busy);
     RUN_TEST(test_ciot_event_slot_request_after_ack_is_taken);

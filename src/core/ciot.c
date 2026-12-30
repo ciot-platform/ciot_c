@@ -614,12 +614,15 @@ static ciot_err_t ciot_iface_event_handler(ciot_iface_t *sender, ciot_event_t *e
         }
     }
 
-    if ((event->type == CIOT_EVENT_TYPE_DATA || 
-         event->type == CIOT_EVENT_TYPE_INTERNAL ||
-         (event->type == CIOT_EVENT_TYPE_CUSTOM && !event->msg.has_proxy)) && 
-         self->iface.event_handler != NULL)
+    // These events are only for the application. Without a handler they end here: in the receiver they
+    // would replace the event that answers a pending request (e.g. MQTT SUBSCRIBED right after STARTED).
+    if (event->type == CIOT_EVENT_TYPE_DATA ||
+        event->type == CIOT_EVENT_TYPE_INTERNAL ||
+        (event->type == CIOT_EVENT_TYPE_CUSTOM && !event->msg.has_proxy))
     {
-        return self->iface.event_handler(sender, event, self->iface.event_args);
+        return self->iface.event_handler != NULL
+            ? self->iface.event_handler(sender, event, self->iface.event_args)
+            : CIOT_ERR_OK;
     }
 
 #if CIOT_CONFIG_DIRECT_MSG == 1
