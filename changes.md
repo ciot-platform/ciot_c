@@ -2,6 +2,12 @@
 
 ### Changes
 
+**HTTP server: the status follows the server on ESP32 and ESP8266 (#167):**
+
+* The status is `STARTED` after a start, `STOPPED` after a stop and `ERROR` after a start that failed, as on Mongoose. Before, it was always `STOPPED`. When a server is already running and a new configuration is rejected, it keeps running, and the status and the configuration stay the ones in use (`src/esp32/ciot_http_server.c`, `src/esp8266/ciot_http_server.c`).
+* A stop sends the `STOPPED` event, so the request is answered, and a stopped server can be started again or stopped twice. Before, the event was missing and the old handle was kept (`src/esp32/ciot_http_server.c`, `src/esp8266/ciot_http_server.c`).
+* A stop request to a server that is already stopped is answered, also on Mongoose (`src/mg/ciot_http_server.c`, `tests/common/ciot_http_server_test.c`).
+
 **Core: an MQTT configuration request is always answered without an application handler (#169):**
 
 * When the application sets no event handler on the Core, `INTERNAL`, `DATA` and `CUSTOM` (without proxy) events now end at the Core. Before, they took the receiver, and one that arrived before the next `ciot_task()` replaced the event that answers a pending request: the requester of an MQTT configuration got no answer when `SUBSCRIBED` came right after `STARTED`. Applications with a handler are not affected (`src/core/ciot.c`, `tests/common/ciot_busy_test.c`).

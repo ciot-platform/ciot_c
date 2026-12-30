@@ -100,6 +100,11 @@ ciot_err_t ciot_http_server_stop(ciot_http_server_t self)
         base->status.state = CIOT_HTTP_SERVER_STATE_STOPPED;
         ciot_iface_send_event_type(&base->iface, CIOT_EVENT_TYPE_STOPPED);
     }
+    else
+    {
+        // Nothing changed, so no event will answer the request.
+        base->iface.req_status.state = CIOT_IFACE_REQ_STATE_IDLE;
+    }
     return CIOT_ERR_OK;
 }
 
