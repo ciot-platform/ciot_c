@@ -68,8 +68,8 @@ static void ciot_log_internal(ciot_log_level_t level, const char *tag, const cha
 #ifdef CIOT_CONFIG_LOGGER_LOG_CIOT_MSG
     // Log ciot msg instead ascii string
     logger.log.level = level;
-    strcpy(logger.log.tag, tag);
-    vsprintf(logger.log.message, fmt, args);
+    snprintf(logger.log.tag, sizeof(logger.log.tag), "%s", tag);
+    vsnprintf(logger.log.message, sizeof(logger.log.message), fmt, args);
     logger.msg.data.log = logger.log;
     ciot_iface_send_msg(logger.iface, &logger.msg);
 #else

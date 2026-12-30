@@ -146,6 +146,8 @@ static void add_network_ifaces(void)
     };
     mbus_server = ciot_mbus_server_new(CIOT_HANDLE, &data, ifaces[IFACE_SOCKET]);
     ciot_mbus_server_set_tcp_conn(mbus_server, ifaces[IFACE_SOCKET]);
+    // TCP only: without this, an RTU config would use the socket as a UART.
+    ((ciot_mbus_server_base_t *)mbus_server)->rtu_conn = NULL;
     ifaces[IFACE_MBUS_SERVER] = (ciot_iface_t *)mbus_server;
 
 #if TESTBENCH_ESP32
@@ -175,8 +177,9 @@ static void add_ble_ifaces(void)
 
 #if TESTBENCH_ESP32
 // The console writes straight to the UART FIFO and could cut a CIOT frame in half. Each write to the
-// UART driver goes out whole, so every log line is handed to it in a single write. The panic handler
-// does not use this path and still prints.
+// UART driver goes out whole, so every log line is handed to it in a single write. The start character
+// of a frame is replaced, so a receiver does not take log text for a frame. The panic handler does not
+// use this path and still prints.
 static int write_log(const char *format, va_list args)
 {
     if (!uart_is_driver_installed(UART_NUM_0))
@@ -189,6 +192,13 @@ static int write_log(const char *format, va_list args)
     {
         size = sizeof(line) - 1;
         line[size - 1] = '\n';
+    }
+    for (int i = 0; i < size; i++)
+    {
+        if (line[i] == CIOT_DECODER_S_START_CH)
+        {
+            line[i] = '(';
+        }
     }
     return size > 0 ? uart_write_bytes(UART_NUM_0, line, size) : size;
 }
@@ -216,6 +226,9 @@ static void start(void)
     ifaces[IFACE_UART] = (ciot_iface_t *)uart;
     ifaces[IFACE_GPIO] = (ciot_iface_t *)gpio;
     ciot_iface_set_decoder(ifaces[IFACE_UART], ciot_decoder_s_new(frame, sizeof(frame)));
+#if CIOT_CONFIG_FEATURE_IFACE_LOGGER
+    ciot_logger_init(ifaces[IFACE_UART]);
+#endif
 
 #if TESTBENCH_NETWORK
     add_network_ifaces();

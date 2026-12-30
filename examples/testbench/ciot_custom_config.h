@@ -74,6 +74,7 @@
 #define CIOT_CONFIG_LOG_LEVEL CIOT_LOG_LEVEL_WARNING
 // Without this feature the logs go to printf, which has no output on this target.
 #define CIOT_CONFIG_FEATURE_IFACE_LOGGER 1
+#define CIOT_CONFIG_LOGGER_LOG_CIOT_MSG
 #define CIOT_CONFIG_UART_TX_BUF_SIZE 1024
 #else
 #define CIOT_CONFIG_LOG_LEVEL CIOT_LOG_LEVEL_INFO
