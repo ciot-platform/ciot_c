@@ -4,8 +4,8 @@
 
 **Examples: Wi-Fi station settings out of the tracked sources (#151):**
 
-* The `device`, `esp32`, `esp8266`, `mbus_client`, `mbus_server` and `platformio` examples read the network they join from `examples/common/wifi_settings.h`, which only has placeholders. Real values go in `examples/common/wifi_settings.local.h`, ignored by Git, copied from `examples/common/wifi_settings.local.example.h` (`docs/examples.md`).
-* The examples build without the local file, but no longer join a network until it is created. The `mbus_client` and `mbus_server` examples no longer join the demo access point by default.
+* The `device`, `esp32`, `esp8266`, `mbus_client`, `mbus_server` and `platformio` examples read the network they join from `examples/common/wifi_settings.h`, which has no network by default. Real values go in `examples/common/wifi_settings.local.h`, ignored by Git, copied from `examples/common/wifi_settings.local.example.h` (`docs/examples.md`).
+* The examples build without the local file, with the Wi-Fi station disabled, and no longer join a network until it is created. Settings saved in the device still win over the compiled ones (`docs/examples.md`). The `mbus_client` and `mbus_server` examples no longer join the demo access point by default.
 
 **CI: builds and tests required before merge and release (#142, #51):**
 

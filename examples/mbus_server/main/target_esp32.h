@@ -46,6 +46,7 @@
  * @brief WiFi station configuration, needed to reach the Modbus TCP server
  *
  */
+#define TARGET_WIFI_STA_DISABLED EXAMPLE_WIFI_STA_DISABLED ///< true when there is no local network setting
 #define TARGET_WIFI_STA_SSID EXAMPLE_WIFI_STA_SSID         ///< WiFi network to join
 #define TARGET_WIFI_STA_PASSWORD EXAMPLE_WIFI_STA_PASSWORD ///< WiFi network password
 

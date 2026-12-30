@@ -88,6 +88,7 @@
             .which_type = CIOT_WIFI_DATA_CONFIG_TAG, \
             .config = {                              \
                 .type = CIOT_WIFI_TYPE_STA,           \
+                .disabled = TARGET_WIFI_STA_DISABLED, \
                 .ssid = TARGET_WIFI_STA_SSID,         \
                 .password = TARGET_WIFI_STA_PASSWORD, \
             },                                        \
