@@ -2,6 +2,11 @@
 
 ### Changes
 
+**Examples: Wi-Fi station settings out of the tracked sources (#151):**
+
+* The `device`, `esp32`, `esp8266`, `mbus_client`, `mbus_server` and `platformio` examples read the network they join from `examples/common/wifi_settings.h`, which has no network by default. Real values go in `examples/common/wifi_settings.local.h`, ignored by Git, copied from `examples/common/wifi_settings.local.example.h` (`docs/examples.md`).
+* The examples build without the local file, with the Wi-Fi station disabled, and no longer join a network until it is created. Settings saved in the device still win over the compiled ones (`docs/examples.md`). The `mbus_client` and `mbus_server` examples no longer join the demo access point by default.
+
 **CI: builds and tests required before merge and release (#142, #51):**
 
 * Pull requests to and pushes on `develop`, `release` and `main` build the desktop targets on Linux and Windows, run the CTest suite on both, and compile the ESP32, ESP8266 and nRF52 PCA10040 examples with pinned SDKs. `Required checks / all` aggregates the results (`.github/workflows/pipeline.yml`, `docs/ci.md`).

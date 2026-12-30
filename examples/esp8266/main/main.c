@@ -11,6 +11,7 @@
 
  #include "main.h"
  #include "ciot_storage_nvs.h"
+ #include "../../common/wifi_settings.h"
  
  device_t self;
  
@@ -47,8 +48,9 @@
          .which_type = CIOT_WIFI_DATA_CONFIG_TAG,
          .config = {
              .type = CIOT_WIFI_TYPE_STA,
-             .ssid = "CABO CANAVERAL 2G",
-             .password = "16192020",
+             .disabled = EXAMPLE_WIFI_STA_DISABLED,
+             .ssid = EXAMPLE_WIFI_STA_SSID,
+             .password = EXAMPLE_WIFI_STA_PASSWORD,
          },
      },
  };
