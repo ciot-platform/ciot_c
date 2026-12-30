@@ -4,7 +4,7 @@
 
 **HTTP server: the status follows the server on ESP32 and ESP8266 (#167):**
 
-* The status is `STARTED` after a start, `STOPPED` after a stop and `ERROR` after a start that failed, as on Mongoose. Before, it was always `STOPPED`. When a server is already running and a new configuration is rejected, it keeps running, and the status and the configuration stay the ones in use (`src/esp32/ciot_http_server.c`, `src/esp8266/ciot_http_server.c`).
+* The status is `STARTED` after a start, `STOPPED` after a stop and `ERROR` after a start that failed, as on Mongoose. A failure is answered with `ERR_FAIL`, not with an ESP-IDF code that the protocol does not have. Before, it was always `STOPPED`. When a server is already running and a new configuration is rejected, it keeps running, and the status and the configuration stay the ones in use (`src/esp32/ciot_http_server.c`, `src/esp8266/ciot_http_server.c`).
 * A stop sends the `STOPPED` event, so the request is answered, and a stopped server can be started again or stopped twice. Before, the event was missing and the old handle was kept (`src/esp32/ciot_http_server.c`, `src/esp8266/ciot_http_server.c`).
 * A stop request to a server that is already stopped is answered, also on Mongoose (`src/mg/ciot_http_server.c`, `tests/common/ciot_http_server_test.c`).
 

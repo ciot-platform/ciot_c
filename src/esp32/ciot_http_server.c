@@ -91,7 +91,12 @@ ciot_err_t ciot_http_server_start(ciot_http_server_t self, ciot_http_server_cfg_
         base->status.state = CIOT_HTTP_SERVER_STATE_ERROR;
     }
 
-    return err_code;
+    if (err_code != ESP_OK)
+    {
+        CIOT_LOGE(TAG, "Start error: %s", esp_err_to_name(err_code));
+        return CIOT_ERR_FAIL;
+    }
+    return CIOT_ERR_OK;
 }
 
 ciot_err_t ciot_http_server_stop(ciot_http_server_t self)
@@ -104,7 +109,8 @@ ciot_err_t ciot_http_server_stop(ciot_http_server_t self)
         esp_err_t err_code = httpd_stop(self->handle);
         if (err_code != ESP_OK)
         {
-            return err_code;
+            CIOT_LOGE(TAG, "Stop error: %s", esp_err_to_name(err_code));
+            return CIOT_ERR_FAIL;
         }
         self->handle = NULL;
     }
