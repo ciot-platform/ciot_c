@@ -13,6 +13,7 @@
 
 * ESP8266 has no testbench yet: its UART driver is not implemented (`src/esp8266/ciot_uart.c`).
 * On Windows and Linux the Wi-Fi station and GPIO interfaces do not control hardware.
+* The Modbus server only accepts a TCP configuration. An RTU configuration returns an error.
 * The Ethernet pins and PHY are the defaults of `src/esp32/ciot_eth.c`.
 
 Interface IDs differ between targets. Read the interface list in the Core info and find each interface by its type.
@@ -30,7 +31,7 @@ On ESP32-S3 boards with two USB connectors, use the one marked UART. The native 
 
 ## Logs
 
-Logs and CIOT frames share the UART. On ESP32 each log line goes through the UART driver in one write, so it cannot split a frame; lines longer than 255 characters are cut. On nRF52 the logs are sent as CIOT messages.
+Logs and CIOT frames share the UART. On ESP32 each log line goes through the UART driver in one write, so it cannot split a frame; lines longer than 255 characters are cut, and `{`, which starts a frame, is printed as `(`. On nRF52 the logs are sent as CIOT messages.
 
 Do not capture the output of the Windows or Linux program in a pipe that nobody reads: when the pipe is full, the program stops at its next log line.
 
