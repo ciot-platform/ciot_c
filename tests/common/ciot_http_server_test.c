@@ -52,6 +52,59 @@ static void post_client_fn(struct mg_connection *c, int ev, void *ev_data)
     }
 }
 
+static int g_stopped_events;
+
+static ciot_err_t count_stopped_handler(ciot_iface_t *sender, ciot_event_t *event, void *args)
+{
+    (void)sender;
+    (void)args;
+    g_stopped_events += event->type == CIOT_EVENT_TYPE_STOPPED;
+    return CIOT_ERR_OK;
+}
+
+// The states a client sees; the ESP-IDF servers report the same ones for the same steps.
+void test_ciot_http_server_status_follows_start_and_stop(void)
+{
+    struct mg_mgr mgr;
+    mg_mgr_init(&mgr);
+    ciot_http_server_t server = ciot_http_server_new(&mgr);
+    ciot_http_server_t other = ciot_http_server_new(&mgr);
+    TEST_ASSERT_NOT_NULL(server);
+    TEST_ASSERT_NOT_NULL(other);
+    ciot_http_server_base_t *base = (ciot_http_server_base_t *)server;
+    ciot_http_server_base_t *other_base = (ciot_http_server_base_t *)other;
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_iface_set_event_handler(&base->iface, count_stopped_handler, NULL));
+    g_stopped_events = 0;
+
+    ciot_http_server_cfg_t cfg = {0};
+    strncpy(cfg.address, "http://127.0.0.1", sizeof(cfg.address) - 1);
+    strncpy(cfg.route, "/ciot", sizeof(cfg.route) - 1);
+    cfg.port = 46117;
+    TEST_ASSERT_EQUAL_INT(CIOT_HTTP_SERVER_STATE_STOPPED, base->status.state);
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_http_server_start(server, &cfg));
+    poll_until_started(&mgr, server);
+
+    // The port is in use
+    TEST_ASSERT_NOT_EQUAL(CIOT_ERR_OK, ciot_http_server_start(other, &cfg));
+    TEST_ASSERT_EQUAL_INT(CIOT_HTTP_SERVER_STATE_ERROR, other_base->status.state);
+    TEST_ASSERT_EQUAL_INT(CIOT_HTTP_SERVER_STATE_STARTED, base->status.state);
+
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_http_server_stop(server));
+    TEST_ASSERT_EQUAL_INT(CIOT_HTTP_SERVER_STATE_STOPPED, base->status.state);
+    TEST_ASSERT_EQUAL_INT(1, g_stopped_events);
+
+    // No event answers the stop of a stopped server, so the request does not stay pending
+    base->iface.req_status.state = CIOT_IFACE_REQ_STATE_RECEIVED;
+    TEST_ASSERT_EQUAL(CIOT_ERR_OK, ciot_http_server_stop(server));
+    TEST_ASSERT_EQUAL_INT(1, g_stopped_events);
+    TEST_ASSERT_EQUAL(CIOT_IFACE_REQ_STATE_IDLE, base->iface.req_status.state);
+
+    mg_mgr_poll(&mgr, 10);
+    free(server);
+    free(other);
+    mg_mgr_free(&mgr);
+}
+
 // A message the core does not take (busy) gets a 503 right away: before, no response was sent and
 // the client waited for its own timeout.
 void test_ciot_http_server_busy_core_answers_503(void)

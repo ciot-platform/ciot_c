@@ -65,7 +65,10 @@ ciot_err_t ciot_http_server_start(ciot_http_server_t self, ciot_http_server_cfg_
 
     ciot_http_server_base_t *base = &self->base;
 
-    base->cfg = *cfg;
+    if (self->handle == NULL)
+    {
+        base->cfg = *cfg;
+    }
 
     httpd_config_t httpd_config = HTTPD_DEFAULT_CONFIG();
     httpd_config.server_port = cfg->port;
@@ -79,16 +82,48 @@ ciot_err_t ciot_http_server_start(ciot_http_server_t self, ciot_http_server_cfg_
         ESP_LOGI(TAG, "Server Started on port %lu", (unsigned long)cfg->port);
         base->cfg = *cfg;
         ciot_https_register_routes(self);
+        base->status.state = CIOT_HTTP_SERVER_STATE_STARTED;
         ciot_iface_send_event_type(&base->iface, CIOT_EVENT_TYPE_STARTED);
     }
+    else if (self->handle == NULL)
+    {
+        // A server that was already running keeps running, with its configuration and state.
+        base->status.state = CIOT_HTTP_SERVER_STATE_ERROR;
+    }
 
-    return err_code;
+    if (err_code != ESP_OK)
+    {
+        CIOT_LOGE(TAG, "Start error: %s", esp_err_to_name(err_code));
+        return CIOT_ERR_FAIL;
+    }
+    return CIOT_ERR_OK;
 }
 
 ciot_err_t ciot_http_server_stop(ciot_http_server_t self)
 {
     CIOT_ERR_NULL_CHECK(self);
-    return httpd_stop(self->handle);
+    ciot_http_server_base_t *base = &self->base;
+
+    if (self->handle != NULL)
+    {
+        esp_err_t err_code = httpd_stop(self->handle);
+        if (err_code != ESP_OK)
+        {
+            CIOT_LOGE(TAG, "Stop error: %s", esp_err_to_name(err_code));
+            return CIOT_ERR_FAIL;
+        }
+        self->handle = NULL;
+    }
+
+    if (base->status.state == CIOT_HTTP_SERVER_STATE_STOPPED)
+    {
+        // Nothing changed, so no event will answer the request.
+        base->iface.req_status.state = CIOT_IFACE_REQ_STATE_IDLE;
+        return CIOT_ERR_OK;
+    }
+
+    base->status.state = CIOT_HTTP_SERVER_STATE_STOPPED;
+    return ciot_iface_send_event_type(&base->iface, CIOT_EVENT_TYPE_STOPPED);
 }
 
 ciot_err_t ciot_http_server_send_bytes(ciot_http_server_t self, uint8_t *data, int size)

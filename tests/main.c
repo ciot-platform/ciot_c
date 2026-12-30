@@ -53,6 +53,7 @@ void test_ciot_iface_event_buf_keeps_event_while_other_iface_delivers(void);
 void test_ciot_iface_event_buf_shared_without_own_buffer(void);
 void test_ciot_iface_event_buf_alloc_once(void);
 void test_ciot_http_server_rebind_releases_previous_listener(void);
+void test_ciot_http_server_status_follows_start_and_stop(void);
 void test_ciot_http_server_busy_core_answers_503(void);
 void test_ciot_http_server_rejected_keeps_connection_usable(void);
 
@@ -167,6 +168,7 @@ int main(void)
     RUN_TEST(test_ciot_iface_event_buf_shared_without_own_buffer);
     RUN_TEST(test_ciot_iface_event_buf_alloc_once);
     RUN_TEST(test_ciot_http_server_rebind_releases_previous_listener);
+    RUN_TEST(test_ciot_http_server_status_follows_start_and_stop);
     RUN_TEST(test_ciot_http_server_busy_core_answers_503);
     RUN_TEST(test_ciot_http_server_rejected_keeps_connection_usable);
 
