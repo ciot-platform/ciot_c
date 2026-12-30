@@ -45,3 +45,10 @@ Do not capture the output of the Windows or Linux program in a pipe that nobody 
 | nRF52 PCA10040 | in `pca10040/armgcc`: `make`, with the variables used in `.github/workflows/pipeline.yml` |
 
 The nRF52 build reuses the makefile, `sdk_config.h` and linker script of `examples/nrf`.
+
+## Identity
+
+The SYS info tells a test which image is running and on which board:
+
+* `build_id` is the value given to the build: `-DCIOT_BUILD_ID=<id>` for `cmake` and `idf.py`, `CIOT_BUILD_ID=<id>` for `make`. Use up to 23 letters, digits, dots, dashes or underscores. It is empty when the build does not set it.
+* `device_id` is the factory identifier of the chip: the base MAC address on ESP32, `DEVICEID` on nRF52, and empty on Windows and Linux.

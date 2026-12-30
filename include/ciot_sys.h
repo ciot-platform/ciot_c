@@ -51,6 +51,13 @@ typedef struct ciot_sys *ciot_sys_t;
  *   small NOINIT region carved from the top of RAM (reduce the RAM LENGTH), so the application stack
  *   ends below it. With the section in the wrong place the magic still guards against garbage, but
  *   the count stays at 1.
+ *
+ * info.build_id: value of CIOT_CONFIG_BUILD_ID, up to 23 letters, digits, dots, dashes, or underscores,
+ * defined without quotes. The CMake projects and the nRF makefile set it from CIOT_BUILD_ID. Empty when
+ * it is not defined.
+ *
+ * info.device_id: factory identifier of the chip, not changed by a reset or a new firmware. ESP32 and
+ * ESP8266: the 6-byte base MAC address. nRF52: the 8 bytes of FICR DEVICEID. Empty on Windows and Linux.
  */
 
 typedef struct ciot_sys_base

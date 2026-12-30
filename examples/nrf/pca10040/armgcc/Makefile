@@ -237,6 +237,10 @@ OPT = -O3 -g3
 # C flags common to all targets
 CFLAGS += $(OPT)
 CFLAGS += -DTARGET_PCA10040
+# Optional, reported in the SYS info: make CIOT_BUILD_ID=<id>
+ifdef CIOT_BUILD_ID
+CFLAGS += -DCIOT_CONFIG_BUILD_ID=$(CIOT_BUILD_ID)
+endif
 CFLAGS += -DAPP_TIMER_V2
 CFLAGS += -DAPP_TIMER_V2_RTC1_ENABLED
 CFLAGS += -DBOARD_PCA10040

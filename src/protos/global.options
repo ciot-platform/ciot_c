@@ -14,6 +14,8 @@ Ciot.EventInternal.data type:FT_POINTER
 Ciot.SysInfo.app_ver fixed_length:true
 Ciot.SysInfo.app_ver max_size:4
 Ciot.SysInfo.hw_name max_size:16
+Ciot.SysInfo.build_id max_size:24
+Ciot.SysInfo.device_id max_size:8
 
 Ciot.HttpServerCfg.address max_size:48
 Ciot.HttpServerCfg.route max_size:32

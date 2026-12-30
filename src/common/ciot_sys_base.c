@@ -13,8 +13,13 @@
 
 #if CIOT_CONFIG_FEATURE_SYS == 1
 
+#include <stdio.h>
 #include "ciot_sys.h"
 #include "ciot_types.h"
+
+// CIOT_CONFIG_BUILD_ID has no quotes, because they do not survive every shell and make.
+#define CIOT_SYS_TEXT(...) #__VA_ARGS__
+#define CIOT_SYS_MACRO_TEXT(value) CIOT_SYS_TEXT(value)
 
 static ciot_err_t ciot_sys_process_data(ciot_iface_t *iface, ciot_msg_data_t *data);
 static ciot_err_t ciot_sys_get_data(ciot_iface_t *iface, ciot_msg_data_t *data);
@@ -37,6 +42,9 @@ ciot_err_t ciot_sys_init(ciot_sys_t self)
     uint8_t app_ver[] = {CIOT_CONFIG_APP_VER};
     memcpy(base->info.app_ver, app_ver, sizeof(app_ver));
     sprintf(base->info.hw_name, "%s", CIOT_CONFIG_HARDWARE_NAME);
+#ifdef CIOT_CONFIG_BUILD_ID
+    snprintf(base->info.build_id, sizeof(base->info.build_id), "%s", CIOT_SYS_MACRO_TEXT(CIOT_CONFIG_BUILD_ID));
+#endif
     ciot_sys_get_hw(&base->info.hw_type);
     ciot_sys_get_features(&base->info.features);
 
@@ -192,11 +200,7 @@ ciot_err_t ciot_sys_get_info(ciot_sys_t self, ciot_sys_info_t *info)
 {
     CIOT_ERR_NULL_CHECK(self);
     CIOT_ERR_NULL_CHECK(info);
-    uint8_t app_ver[] = { CIOT_CONFIG_APP_VER };
-    memcpy(info->app_ver, app_ver, sizeof(app_ver));
-    strcpy(info->hw_name, CIOT_CONFIG_HARDWARE_NAME);
-    ciot_sys_get_hw(&info->hw_type);
-    ciot_sys_get_features(&info->features);
+    *info = ((ciot_sys_base_t*)self)->info;
     return CIOT_ERR_OK;
 }
 
