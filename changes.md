@@ -8,6 +8,7 @@
 * On ESP32 the log lines go through the UART driver, so they do not split the CIOT frames sent on the same UART (`examples/testbench/main.c`).
 * The nRF makefile accepts `EXAMPLE_DIR` and `APP_DIR`, so another example can reuse it. Its own build does not change (`examples/nrf/pca10040/armgcc/Makefile`).
 * The pipeline builds the testbench for every target it supports (`.github/workflows/pipeline.yml`, `docs/ci.md`).
+* nRF52: `ciot_timer_millis` was missing, so an application that calls `ciot_gpio_task` did not link. It has a resolution of 125 ms (`src/nrf/ciot_timer.c`).
 
 **Examples: Wi-Fi station settings out of the tracked sources (#151):**
 
