@@ -25,7 +25,7 @@
 
 typedef struct ciot_timer
 {
-    uint64_t now;
+    volatile uint64_t now;
     ciot_timer_cfg_t cfg;
 } ciot_timer_t;
 
@@ -68,6 +68,19 @@ ciot_err_t ciot_timer_start(ciot_timer_cfg_t *cfg)
 uint64_t ciot_timer_now(void)
 {
     return self.now;
+}
+
+// The RTC counts in steps of 125 ms, so that is the resolution.
+uint64_t ciot_timer_millis(void)
+{
+    uint64_t seconds;
+    uint32_t ticks;
+    do
+    {
+        seconds = self.now;
+        ticks = nrf_drv_rtc_counter_get(&rtc);
+    } while (seconds != self.now);
+    return seconds * 1000 + ticks * 1000 / TIME_CONST;
 }
 
 static void hg_ble_rtc_event_handler(nrf_drv_rtc_int_type_t int_type)

@@ -1,5 +1,7 @@
 # Examples
 
+The firmware for automated tests has its own page: [testbench.md](testbench.md).
+
 ## Wi-Fi station settings
 
 The `device`, `esp32`, `esp8266`, `mbus_client`, `mbus_server` and `platformio` examples read the network they join from `examples/common/wifi_settings.h`. It has no network by default: the examples build without any setup and start with the Wi-Fi station disabled.

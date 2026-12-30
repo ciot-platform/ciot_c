@@ -1,0 +1,10 @@
+# Used for every ESP32 family target. The generated sdkconfig is not tracked.
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../../esp32/partitions_4mb.csv"
+
+# The main task processes every request, including the MQTT publishes.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+
+# The OTA tests serve the image from the local HTTP fixture. Do not copy this to a product.
+CONFIG_ESP_HTTPS_OTA_ALLOW_HTTP=y
