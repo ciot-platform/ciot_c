@@ -2,6 +2,17 @@
 
 ### Changes
 
+**UART driver and testbench for ESP8266 (#164):**
+
+* The UART interface works on ESP8266: start, stop, send, receive, status and line errors. Before, every operation returned `ERR_NOT_IMPLEMENTED` (`src/esp8266/ciot_uart.c`).
+* The pins are fixed by the chip, and any other value is answered with `ERR_INVALID_ARG`: UART 0 on 1/3 or, swapped, 15/13; UART 1 only sends, on GPIO 2. Flow control only works on UART 0 with its default pins, and RS-485 is not supported.
+* The testbench also builds for ESP8266 (`examples/testbench/esp8266`, `docs/testbench.md`), and the pipeline builds it (`.github/workflows/pipeline.yml`, `docs/ci.md`).
+* CMake builds report the ESP8266 hardware type in the SYS info. Before, they reported ESP32 (`include/ciot.h`, `src/common/ciot_sys_base.c`).
+
+**SYS info: a restart by software is reported as such on ESP8266 (#175):**
+
+* The chip reports it as a reset by the RST pin. The SYS interface now marks its own restarts in RTC memory, so they appear as a software reset and no longer count as abnormal (`src/esp8266/ciot_sys.c`). The restart after an OTA update is not marked yet.
+
 **HTTP server on ESP8266: a message the Core does not take is answered at once (#173):**
 
 * The answer is `503` with `Retry-After` when the Core is busy, `400` for a message that does not decode and `500` for any other error, as on ESP32. Before, the client got `408` after 15 s, and the requests behind it waited too (`src/esp8266/ciot_http_server.c`).
@@ -26,7 +37,7 @@
 
 **Testbench firmware for automated tests (#149):**
 
-* New `examples/testbench` for Windows, Linux, ESP32, ESP32-S3 and nRF52 PCA10040. It registers the interfaces of the target, starts only the UART behind the USB connection (a local HTTP server on Windows and Linux), and leaves every other configuration to the CIOT API (`docs/testbench.md`). ESP8266 is not included: its UART driver is not implemented.
+* New `examples/testbench` for Windows, Linux, ESP32, ESP32-S3 and nRF52 PCA10040. It registers the interfaces of the target, starts only the UART behind the USB connection (a local HTTP server on Windows and Linux), and leaves every other configuration to the CIOT API (`docs/testbench.md`).
 * On ESP32 the log lines go through the UART driver, so they do not split the CIOT frames sent on the same UART (`examples/testbench/main.c`).
 * ESP32 and ESP32-S3: the optional `sdkconfig.network` build joins the Wi-Fi network and starts the HTTP server at boot, for boards whose UART 0 is not reachable. The default build does not change (`examples/testbench/esp32`, `examples/testbench/main.c`, `docs/testbench.md`, `.github/workflows/pipeline.yml`).
 * The interface logger cuts a tag or message that does not fit in the log message. A tag of 16 characters or more wrote past its field (`src/common/ciot_logger.c`).

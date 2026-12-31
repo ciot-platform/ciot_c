@@ -9,7 +9,7 @@
 | `Host / Linux` | root `CMakeLists.txt` + CTest | Ubuntu 24.04 runner, its GCC and CMake |
 | `Host / Windows` | root `CMakeLists.txt` + CTest | Windows Server 2025 runner, its MinGW-w64 GCC and CMake |
 | `Firmware / ESP32` | `examples/esp32`, and `examples/testbench/esp32` for ESP32 and ESP32-S3 | ESP-IDF v5.4.5 (Docker image pinned by digest) |
-| `Firmware / ESP8266` | `examples/esp8266` | ESP8266_RTOS_SDK `release/v3.4` at `57350732`, xtensa-lx106-elf GCC 8.4.0 (esp-2020r3) |
+| `Firmware / ESP8266` | `examples/esp8266` and `examples/testbench/esp8266` | ESP8266_RTOS_SDK `release/v3.4` at `57350732`, xtensa-lx106-elf GCC 8.4.0 (esp-2020r3) |
 | `Firmware / nRF52 PCA10040` | `examples/nrf/pca10040`, `examples/testbench/nrf/pca10040` | nRF5 SDK 17.1.0, GNU Arm Embedded 10.3-2021.10 |
 
 * The host compilers follow the runner image; the versions used are printed by the `Configure` step.
