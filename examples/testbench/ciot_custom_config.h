@@ -13,6 +13,8 @@
 #define CIOT_CONFIG_HARDWARE_NAME "tb-" CONFIG_IDF_TARGET
 #elif defined(CIOT_PLATFORM_ESP8266)
 #define CIOT_CONFIG_HARDWARE_NAME "tb-esp8266"
+#elif defined(NRF52840_XXAA)
+#define CIOT_CONFIG_HARDWARE_NAME "tb-nrf52840"
 #elif defined(CIOT_PLATFORM_NRF)
 #define CIOT_CONFIG_HARDWARE_NAME "tb-nrf52"
 #elif defined(CIOT_PLATFORM_WIN)
@@ -46,6 +48,15 @@
 // ESP8266 has no HTTP client and no socket driver.
 #define TESTBENCH_SOCKET (TESTBENCH_NETWORK && !TESTBENCH_ESP8266)
 
+// The nRF52840 dongle has no UART connection to the computer, so its API is on the USB CDC port.
+#if defined(BOARD_PCA10059)
+#define TESTBENCH_USB 1
+// P0.19 is wired to the reset pin, and only a pin reset starts the USB bootloader of the board.
+#define CIOT_CONFIG_SYS_DFU_RESET_PIN 19
+#else
+#define TESTBENCH_USB 0
+#endif
+
 #if TESTBENCH_ESP32 && defined(CONFIG_IDF_TARGET_ESP32)
 #define CIOT_CONFIG_FEATURE_ETH 1
 #else
@@ -75,7 +86,7 @@
 
 #define CIOT_CONFIG_FEATURE_MBUS_CLIENT 0
 #define CIOT_CONFIG_FEATURE_PWM 0
-#define CIOT_CONFIG_FEATURE_USB 0
+#define CIOT_CONFIG_FEATURE_USB TESTBENCH_USB
 #define CIOT_CONFIG_FEATURE_DFU 0
 #define CIOT_CONFIG_FEATURE_CRYPT 0
 

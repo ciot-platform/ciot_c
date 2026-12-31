@@ -2,6 +2,13 @@
 
 ### Changes
 
+**nRF52840 dongle: testbench over USB (#176):**
+
+* New `examples/testbench/nrf/pca10059`, with SoftDevice S140, the API on the USB CDC port, and a memory layout that keeps the USB bootloader of the board (`docs/testbench.md`).
+* Optional `CIOT_CONFIG_SYS_DFU_RESET_PIN`: `INIT_DFU` drives this pin low instead of using `GPREGRET`, for boards whose bootloader only starts after a pin reset and have a pin wired to it. Without it nothing changes (`src/nrf/ciot_sys.c`).
+* The nRF makefile takes the board, chip, SoftDevice and linker script from variables. The PCA10040 image does not change (`examples/nrf/pca10040/armgcc/Makefile`).
+* The pipeline builds the new target (`.github/workflows/pipeline.yml`, `docs/ci.md`).
+
 **UART driver and testbench for ESP8266 (#164):**
 
 * The UART interface works on ESP8266: start, stop, send, receive, status and line errors. Before, every operation returned `ERR_NOT_IMPLEMENTED` (`src/esp8266/ciot_uart.c`).

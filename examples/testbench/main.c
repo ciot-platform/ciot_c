@@ -3,7 +3,7 @@
  * @brief Firmware for automated tests: registers the interfaces of the target and leaves their
  * configuration to the CIOT API.
  *
- * On the boards only the UART behind the USB connection starts, and on a computer only a local HTTP
+ * On the boards only the UART or USB port behind the USB connection starts, and on a computer only a local HTTP
  * server. An ESP32 build option also starts the Wi-Fi station and the HTTP server. See
  * docs/testbench.md.
  */
@@ -43,6 +43,8 @@
 #include "driver/uart.h"
 #include "soc/uart_pins.h"
 #endif
+#elif TESTBENCH_USB
+#include "ciot_usb.h"
 #elif defined(CIOT_PLATFORM_NRF)
 #include "boards.h"
 #include "nrf_uart.h"
@@ -85,8 +87,18 @@ enum
 #if CIOT_CONFIG_FEATURE_ETH
     IFACE_ETH,
 #endif
+#if TESTBENCH_USB
+    IFACE_USB,
+#endif
     IFACE_COUNT,
 };
+
+// The interface that carries the API at boot, on a board
+#if TESTBENCH_USB
+#define IFACE_API IFACE_USB
+#else
+#define IFACE_API IFACE_UART
+#endif
 
 static ciot_t ciot;
 static ciot_sys_t sys;
@@ -96,7 +108,13 @@ static ciot_iface_t *ifaces[IFACE_COUNT];
 static ciot_msg_data_t *cfgs[IFACE_COUNT];
 static uint8_t frame[CIOT_CONFIG_MSG_SIZE + FRAME_OVERHEAD];
 
-#if TESTBENCH_ESP || defined(CIOT_PLATFORM_NRF)
+#if TESTBENCH_USB
+static ciot_usb_t usb;
+static ciot_msg_data_t usb_cfg = {
+    .which_type = CIOT_MSG_DATA_USB_TAG,
+    .usb = { .which_type = CIOT_USB_DATA_CONFIG_TAG },
+};
+#elif TESTBENCH_ESP || defined(CIOT_PLATFORM_NRF)
 static ciot_msg_data_t uart_cfg = {
     .which_type = CIOT_MSG_DATA_UART_TAG,
     .uart = {
@@ -298,9 +316,13 @@ static void start(void)
     ifaces[IFACE_SYS] = (ciot_iface_t *)sys;
     ifaces[IFACE_UART] = (ciot_iface_t *)uart;
     ifaces[IFACE_GPIO] = (ciot_iface_t *)gpio;
-    ciot_iface_set_decoder(ifaces[IFACE_UART], ciot_decoder_s_new(frame, sizeof(frame)));
+#if TESTBENCH_USB
+    usb = ciot_usb_new(CIOT_HANDLE);
+    ifaces[IFACE_USB] = (ciot_iface_t *)usb;
+#endif
+    ciot_iface_set_decoder(ifaces[IFACE_API], ciot_decoder_s_new(frame, sizeof(frame)));
 #if CIOT_CONFIG_FEATURE_IFACE_LOGGER
-    ciot_logger_init(ifaces[IFACE_UART]);
+    ciot_logger_init(ifaces[IFACE_API]);
 #endif
 
 #if TESTBENCH_NETWORK
@@ -312,7 +334,9 @@ static void start(void)
 #if TESTBENCH_ESP
     cfgs[IFACE_SYS] = &sys_cfg;
 #endif
-#if TESTBENCH_ESP || defined(CIOT_PLATFORM_NRF)
+#if TESTBENCH_USB
+    cfgs[IFACE_USB] = &usb_cfg;
+#elif TESTBENCH_ESP || defined(CIOT_PLATFORM_NRF)
     cfgs[IFACE_UART] = &uart_cfg;
 #else
     cfgs[IFACE_HTTP_SERVER] = &http_server_cfg;
@@ -338,6 +362,9 @@ static void task(void)
 #endif
     ciot_sys_task(sys);
     ciot_uart_task(uart);
+#if TESTBENCH_USB
+    ciot_usb_task(usb);
+#endif
     ciot_gpio_task(gpio);
 #if TESTBENCH_SOCKET
     // The Modbus server uses the same socket, but only runs it after its own TCP config.

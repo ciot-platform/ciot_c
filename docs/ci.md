@@ -10,7 +10,7 @@
 | `Host / Windows` | root `CMakeLists.txt` + CTest | Windows Server 2025 runner, its MinGW-w64 GCC and CMake |
 | `Firmware / ESP32` | `examples/esp32`, and `examples/testbench/esp32` for ESP32 and ESP32-S3 | ESP-IDF v5.4.5 (Docker image pinned by digest) |
 | `Firmware / ESP8266` | `examples/esp8266` and `examples/testbench/esp8266` | ESP8266_RTOS_SDK `release/v3.4` at `57350732`, xtensa-lx106-elf GCC 8.4.0 (esp-2020r3) |
-| `Firmware / nRF52 PCA10040` | `examples/nrf/pca10040`, `examples/testbench/nrf/pca10040` | nRF5 SDK 17.1.0, GNU Arm Embedded 10.3-2021.10 |
+| `Firmware / nRF52 PCA10040` | `examples/nrf/pca10040`, and `examples/testbench/nrf` for PCA10040 and the PCA10059 dongle | nRF5 SDK 17.1.0, GNU Arm Embedded 10.3-2021.10 |
 
 * The host compilers follow the runner image; the versions used are printed by the `Configure` step.
 * The ESP8266 SDK is not the `v3.4` tag: that tag lacks `nvs_handle_t` and `ESP_ERR_NVS_NEW_VERSION_FOUND`, used by `src/esp8266/ciot_storage_nvs.c`.

@@ -229,8 +229,8 @@ jobs:
       - name: Build
         # not make -C: its "Entering directory" lines end up in the SDK's object list
         run: |
-          for example in nrf testbench/nrf; do
-            cd "$GITHUB_WORKSPACE/ciot_c/examples/$example/pca10040/armgcc"
+          for project in nrf/pca10040 testbench/nrf/pca10040 testbench/nrf/pca10059; do
+            cd "$GITHUB_WORKSPACE/ciot_c/examples/$project/armgcc"
             make -j4 \
               CIOT_PATH="$GITHUB_WORKSPACE" NRF_PATH="$GITHUB_WORKSPACE" \
               GNU_INSTALL_ROOT="$GITHUB_WORKSPACE/gcc-arm-none-eabi-10.3-2021.10/bin/" \
