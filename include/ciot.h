@@ -16,7 +16,7 @@
 #include "ciot_storage.h"
 #include "ciot_types.h"
 
-#if defined(ICACHE_FLASH) || defined(ICACHE_RAM_ATTR)
+#if defined(ICACHE_FLASH) || defined(ICACHE_RAM_ATTR) || defined(CONFIG_IDF_TARGET_ESP8266)
 #define CIOT_TARGET_ESP8266
 #elif defined(_WIN32)
 #define CIOT_TARGET_WIN
