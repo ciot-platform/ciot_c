@@ -2,6 +2,11 @@
 
 ### Changes
 
+**HTTP server on ESP8266: a message the Core does not take is answered at once (#173):**
+
+* The answer is `503` with `Retry-After` when the Core is busy, `400` for a message that does not decode and `500` for any other error, as on ESP32. Before, the client got `408` after 15 s, and the requests behind it waited too (`src/esp8266/ciot_http_server.c`).
+* A response larger than the response buffer is truncated, as on ESP32. Before, it was written past the end of the buffer (`src/esp8266/ciot_http_server.c`).
+
 **HTTP server: the status follows the server on ESP32 and ESP8266 (#167):**
 
 * The status is `STARTED` after a start, `STOPPED` after a stop and `ERROR` after a start that failed, as on Mongoose. A failure is answered with `ERR_FAIL`, not with an ESP-IDF code that the protocol does not have. Before, it was always `STOPPED`. When a server is already running and a new configuration is rejected, it keeps running, and the status and the configuration stay the ones in use (`src/esp32/ciot_http_server.c`, `src/esp8266/ciot_http_server.c`).
