@@ -37,6 +37,10 @@
  RTC_NOINIT_ATTR static uint32_t rst_count_magic;
  RTC_NOINIT_ATTR static uint32_t rst_count;
  
+ // The chip reports a restart by software as a reset by the RST pin. This tells them apart.
+ #define CIOT_SYS_SW_RESTART_MAGIC 0x53575253UL
+ RTC_NOINIT_ATTR static uint32_t sw_restart_magic;
+ 
  ciot_sys_t ciot_sys_new(void *handle)
  {
      ciot_sys_t self = calloc(1, sizeof(struct ciot_sys));
@@ -56,6 +60,14 @@
      ciot_sys_base_t *base = &self->base;
  
      esp_reset_reason_t reason = esp_reset_reason();
+     // The mark is read once per boot, and the interface can be started again.
+     static bool sw_restarted = false;
+     sw_restarted = sw_restarted || sw_restart_magic == CIOT_SYS_SW_RESTART_MAGIC;
+     sw_restart_magic = 0;
+     if (reason == ESP_RST_EXT && sw_restarted)
+     {
+         reason = ESP_RST_SW;
+     }
      if (rst_count_magic != CIOT_SYS_RESET_COUNT_MAGIC || reason == ESP_RST_POWERON || reason == ESP_RST_SW)
      {
          rst_count_magic = CIOT_SYS_RESET_COUNT_MAGIC;
@@ -101,6 +113,7 @@
  
  ciot_err_t ciot_sys_restart(void)
  {
+     sw_restart_magic = CIOT_SYS_SW_RESTART_MAGIC;
      esp_restart();
      return CIOT_ERR_OK;
  }

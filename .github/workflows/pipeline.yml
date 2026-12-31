@@ -171,6 +171,8 @@ jobs:
             # the SDK imports pkg_resources, removed from newer setuptools
             venv/bin/pip install -q 'setuptools<81'
             venv/bin/pip install -q -r sdk/requirements.txt
+            # the SDK's CMake files need a policy version removed in CMake 4
+            venv/bin/pip install -q 'cmake<4' ninja
           } 2>&1 | tee logs/setup.log
 
       - name: Build
@@ -178,6 +180,8 @@ jobs:
           export PATH="$GITHUB_WORKSPACE/venv/bin:$GITHUB_WORKSPACE/toolchain/xtensa-lx106-elf/bin:$PATH"
           export IDF_PATH="$GITHUB_WORKSPACE/sdk" CIOT_PATH="$GITHUB_WORKSPACE"
           make -C ciot_c/examples/esp8266 -j4 all 2>&1 | tee logs/build.log
+          cd ciot_c/examples/testbench/esp8266
+          python "$IDF_PATH/tools/idf.py" build 2>&1 | tee "$GITHUB_WORKSPACE/logs/testbench.log"
 
       - name: Upload logs
         if: failure()
@@ -225,8 +229,8 @@ jobs:
       - name: Build
         # not make -C: its "Entering directory" lines end up in the SDK's object list
         run: |
-          for example in nrf testbench/nrf; do
-            cd "$GITHUB_WORKSPACE/ciot_c/examples/$example/pca10040/armgcc"
+          for project in nrf/pca10040 testbench/nrf/pca10040 testbench/nrf/pca10059; do
+            cd "$GITHUB_WORKSPACE/ciot_c/examples/$project/armgcc"
             make -j4 \
               CIOT_PATH="$GITHUB_WORKSPACE" NRF_PATH="$GITHUB_WORKSPACE" \
               GNU_INSTALL_ROOT="$GITHUB_WORKSPACE/gcc-arm-none-eabi-10.3-2021.10/bin/" \

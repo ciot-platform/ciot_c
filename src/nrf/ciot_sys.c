@@ -27,6 +27,7 @@
 #include "app_util.h"
 #include "app_util_platform.h"
 #endif
+#include "nrf_gpio.h"
 #include "nrf_nvic.h"
 #include "nrf_soc.h"
 #include "nrf_bootloader_info.h"
@@ -196,6 +197,13 @@ ciot_err_t ciot_sys_restart(void)
 
 ciot_err_t ciot_sys_init_dfu(void)
 {
+#ifdef CIOT_CONFIG_SYS_DFU_RESET_PIN
+    // This pin is wired to the reset pin: the bootloader of the board enters DFU mode after a pin
+    // reset, and may ignore GPREGRET.
+    nrf_gpio_cfg_output(CIOT_CONFIG_SYS_DFU_RESET_PIN);
+    nrf_gpio_pin_clear(CIOT_CONFIG_SYS_DFU_RESET_PIN);
+    return CIOT_ERR_OK;
+#else
     uint32_t err_code;
 
     err_code = (sd_power_gpregret_clr(0, 0xffffffff));
@@ -207,6 +215,7 @@ ciot_err_t ciot_sys_init_dfu(void)
     nrf_pwr_mgmt_shutdown(NRF_PWR_MGMT_SHUTDOWN_GOTO_DFU);
     
     return err_code;
+#endif
 }
 
 #endif // CIOT_CONFIG_FEATURE_SYS == 1

@@ -2,16 +2,27 @@
 EXAMPLE_DIR ?= ../..
 APP_DIR ?= $(EXAMPLE_DIR)
 
+# Another board sets these before it includes this file (examples/testbench/nrf/pca10059)
+BOARD ?= pca10040
+BOARD_NAME ?= PCA10040
+CHIP ?= NRF52832_XXAA
+CHIP_FILES ?= nrf52
+SOFTDEVICE ?= s132
+SOFTDEVICE_NAME ?= S132
+BOARD_FLAGS ?= -DCONFIG_GPIO_AS_PINRESET -DNRF52 -DNRF52_PAN_74
+BOARD_LINKER_SCRIPT ?= $(EXAMPLE_DIR)/pca10040/armgcc/pca10040.ld
+BOARD_CONFIG_DIR ?= $(EXAMPLE_DIR)/pca10040/config
+
 include $(EXAMPLE_DIR)/../../common/common.mk
 
 PROJECT_NAME     := ciot_nrf_example
-TARGETS          := pca10040
+TARGETS          := $(BOARD)
 OUTPUT_DIRECTORY := _build
 
 SDK_ROOT := $(NRF_SDK_17)
 
-$(OUTPUT_DIRECTORY)/pca10040.out: \
-  LINKER_SCRIPT  := $(EXAMPLE_DIR)/pca10040/armgcc/pca10040.ld
+$(OUTPUT_DIRECTORY)/$(BOARD).out: \
+  LINKER_SCRIPT  := $(BOARD_LINKER_SCRIPT)
 
 SRC_FILES += $(wildcard $(PROJ_DIR)/src/*.c)
 SRC_FILES += $(wildcard $(CIOT_DIR)/src/protos/ciot/proto/v2/*.c)
@@ -20,6 +31,7 @@ SRC_FILES += $(wildcard $(CIOT_DIR)/src/common/*.c)
 SRC_FILES += $(wildcard $(CIOT_DIR)/src/nrf/*.c)
 SRC_FILES += $(wildcard $(CIOT_DIR)/src/nanopb/*.c)
 SRC_FILES += $(HG_PCM_SRC_FILES)
+SRC_FILES += $(BOARD_SRC_FILES)
 
 INC_FOLDERS += $(CIOT_DIR)/include
 INC_FOLDERS += $(CIOT_DIR)/src
@@ -31,7 +43,7 @@ INC_FOLDERS += $(HG_PCM_INC_FOLDERS)
 # Source files common to all targets
 SRC_FILES += \
   $(APP_DIR)/main.c  \
-  $(SDK_ROOT)/modules/nrfx/mdk/gcc_startup_nrf52.S \
+  $(SDK_ROOT)/modules/nrfx/mdk/gcc_startup_$(CHIP_FILES).S \
   $(SDK_ROOT)/components/libraries/log/src/nrf_log_backend_rtt.c \
   $(SDK_ROOT)/components/libraries/log/src/nrf_log_backend_serial.c \
   $(SDK_ROOT)/components/libraries/log/src/nrf_log_default_backends.c \
@@ -60,7 +72,7 @@ SRC_FILES += \
   $(SDK_ROOT)/components/libraries/experimental_section_vars/nrf_section_iter.c \
   $(SDK_ROOT)/components/libraries/sortlist/nrf_sortlist.c \
   $(SDK_ROOT)/components/libraries/strerror/nrf_strerror.c \
-  $(SDK_ROOT)/modules/nrfx/mdk/system_nrf52.c \
+  $(SDK_ROOT)/modules/nrfx/mdk/system_$(CHIP_FILES).c \
   $(SDK_ROOT)/components/boards/boards.c \
   $(SDK_ROOT)/integration/nrfx/legacy/nrf_drv_clock.c \
   $(SDK_ROOT)/integration/nrfx/legacy/nrf_drv_uart.c \
@@ -124,7 +136,7 @@ INC_FOLDERS += \
   $(SDK_ROOT)/modules/nrfx/drivers/include \
   $(SDK_ROOT)/components/libraries/experimental_task_manager \
   $(SDK_ROOT)/components/ble/ble_services/ble_hrs_c \
-  $(SDK_ROOT)/components/softdevice/s132/headers/nrf52 \
+  $(SDK_ROOT)/components/softdevice/$(SOFTDEVICE)/headers/nrf52 \
   $(SDK_ROOT)/components/nfc/ndef/connection_handover/le_oob_rec \
   $(SDK_ROOT)/components/libraries/queue \
   $(SDK_ROOT)/components/libraries/pwr_mgmt \
@@ -164,6 +176,7 @@ INC_FOLDERS += \
   $(SDK_ROOT)/components/libraries/crc16 \
   $(SDK_ROOT)/components/nfc/t4t_parser/apdu \
   $(SDK_ROOT)/components/libraries/util \
+  $(BOARD_CONFIG_DIR) \
   $(EXAMPLE_DIR)/pca10040/config \
   $(SDK_ROOT)/components/libraries/usbd/class/cdc \
   $(SDK_ROOT)/components/libraries/csense \
@@ -175,7 +188,7 @@ INC_FOLDERS += \
   $(SDK_ROOT)/components/libraries/hci \
   $(SDK_ROOT)/components/libraries/usbd/class/hid/kbd \
   $(SDK_ROOT)/components/libraries/timer \
-  $(SDK_ROOT)/components/softdevice/s132/headers \
+  $(SDK_ROOT)/components/softdevice/$(SOFTDEVICE)/headers \
   $(SDK_ROOT)/integration/nrfx \
   $(SDK_ROOT)/components/nfc/t4t_parser/tlv \
   $(SDK_ROOT)/components/libraries/sortlist \
@@ -236,21 +249,19 @@ OPT = -O3 -g3
 
 # C flags common to all targets
 CFLAGS += $(OPT)
-CFLAGS += -DTARGET_PCA10040
+CFLAGS += -DTARGET_$(BOARD_NAME)
 # Optional, reported in the SYS info: make CIOT_BUILD_ID=<id>
 ifdef CIOT_BUILD_ID
 CFLAGS += -DCIOT_CONFIG_BUILD_ID=$(CIOT_BUILD_ID)
 endif
 CFLAGS += -DAPP_TIMER_V2
 CFLAGS += -DAPP_TIMER_V2_RTC1_ENABLED
-CFLAGS += -DBOARD_PCA10040
-CFLAGS += -DCONFIG_GPIO_AS_PINRESET
+CFLAGS += -DBOARD_$(BOARD_NAME)
+CFLAGS += $(BOARD_FLAGS)
 CFLAGS += -DFLOAT_ABI_HARD
-CFLAGS += -DNRF52
-CFLAGS += -DNRF52832_XXAA
-CFLAGS += -DNRF52_PAN_74
+CFLAGS += -D$(CHIP)
 CFLAGS += -DNRF_SD_BLE_API_VERSION=7
-CFLAGS += -DS132
+CFLAGS += -D$(SOFTDEVICE_NAME)
 CFLAGS += -DSOFTDEVICE_PRESENT
 CFLAGS += -mcpu=cortex-m4
 CFLAGS += -mthumb -mabi=aapcs
@@ -269,14 +280,12 @@ ASMFLAGS += -mthumb -mabi=aapcs
 ASMFLAGS += -mfloat-abi=hard -mfpu=fpv4-sp-d16
 ASMFLAGS += -DAPP_TIMER_V2
 ASMFLAGS += -DAPP_TIMER_V2_RTC1_ENABLED
-ASMFLAGS += -DBOARD_PCA10040
-ASMFLAGS += -DCONFIG_GPIO_AS_PINRESET
+ASMFLAGS += -DBOARD_$(BOARD_NAME)
+ASMFLAGS += $(BOARD_FLAGS)
 ASMFLAGS += -DFLOAT_ABI_HARD
-ASMFLAGS += -DNRF52
-ASMFLAGS += -DNRF52832_XXAA
-ASMFLAGS += -DNRF52_PAN_74
+ASMFLAGS += -D$(CHIP)
 ASMFLAGS += -DNRF_SD_BLE_API_VERSION=7
-ASMFLAGS += -DS132
+ASMFLAGS += -D$(SOFTDEVICE_NAME)
 ASMFLAGS += -DSOFTDEVICE_PRESENT
 
 # Linker flags
@@ -289,10 +298,10 @@ LDFLAGS += -Wl,--gc-sections
 # use newlib in nano version
 LDFLAGS += --specs=nano.specs
 
-pca10040: CFLAGS += -D__HEAP_SIZE=8192
-pca10040: CFLAGS += -D__STACK_SIZE=8192
-pca10040: ASMFLAGS += -D__HEAP_SIZE=8192
-pca10040: ASMFLAGS += -D__STACK_SIZE=8192
+$(BOARD): CFLAGS += -D__HEAP_SIZE=8192
+$(BOARD): CFLAGS += -D__STACK_SIZE=8192
+$(BOARD): ASMFLAGS += -D__HEAP_SIZE=8192
+$(BOARD): ASMFLAGS += -D__STACK_SIZE=8192
 
 # Add standard libraries at the very end of the linker input, after all objects
 # that may need symbols provided by these libraries.
@@ -301,12 +310,12 @@ LIB_FILES += -lc -lnosys -lm
 .PHONY: default help
 
 # Default target - first one defined
-default: pca10040
+default: $(BOARD)
 
 # Print all targets that can be built
 help:
 	@echo following targets are available:
-	@@echo		pca10040
+	@@echo		$(BOARD)
 	@echo		flash_softdevice
 	@echo		sdk_config - starting external tool for editing sdk_config.h
 	@echo		flash      - flashing binary
