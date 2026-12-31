@@ -1,0 +1,14 @@
+# The generated sdkconfig is not tracked.
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_PARTITION_TABLE_TWO_OTA=y
+CONFIG_ESP8266_DEFAULT_CPU_FREQ_160=y
+
+# The console shares UART 0 with the CIOT frames, so both use the same speed.
+CONFIG_ESP_CONSOLE_UART_BAUDRATE=115200
+CONFIG_LOG_COLORS=n
+
+# The main task processes every request, including the MQTT publishes.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=6144
+
+# The OTA tests serve the image from the local HTTP fixture. Do not copy this to a product.
+CONFIG_OTA_ALLOW_HTTP=y

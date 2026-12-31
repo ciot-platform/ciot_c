@@ -16,7 +16,7 @@
 #include "ciot_storage.h"
 #include "ciot_types.h"
 
-#if defined(ICACHE_FLASH) || defined(ICACHE_RAM_ATTR)
+#if defined(ICACHE_FLASH) || defined(ICACHE_RAM_ATTR) || defined(CONFIG_IDF_TARGET_ESP8266)
 #define CIOT_TARGET_ESP8266
 #elif defined(_WIN32)
 #define CIOT_TARGET_WIN
@@ -33,7 +33,7 @@
 #warning "Target undefined."
 #endif
 
-#define CIOT_VER 0,30,0,5
+#define CIOT_VER 0,30,0,7
 
 #ifndef CIOT_CONFIG_IFACE_CFG_FILENAME_MASK
 #define CIOT_CONFIG_IFACE_CFG_FILENAME_MASK "cfg%d.dat"

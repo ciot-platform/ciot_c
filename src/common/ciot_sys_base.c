@@ -125,7 +125,7 @@ static ciot_err_t ciot_sys_send_data(ciot_iface_t *iface, uint8_t *data, int siz
 
 static ciot_err_t ciot_sys_get_hw(ciot_sys_hw_t *hw)
 {
-#if defined(ICACHE_FLASH) || defined(ICACHE_RAM_ATTR)
+#if defined(ICACHE_FLASH) || defined(ICACHE_RAM_ATTR) || defined(CONFIG_IDF_TARGET_ESP8266)
     *hw = CIOT_SYS_HW_ESP8266;
 #elif defined(_WIN32)
     *hw = CIOT_SYS_HW_WIN32;
